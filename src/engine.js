@@ -1,13 +1,39 @@
 // Support Signal engine. Pure functions, no dependencies; runs in the browser and in Node.
-// Everything it judges comes from the rules object (compiled from rules/rules.yaml).
-
-export const ENGINE_VERSION = "0.9.0";
+// Everything it judges comes from the rules object (compiled from rules/rules.yaml),
+// its version number included: the engine has none of its own.
 
 // ---------- CSV ----------
+// Which character separates the fields. Excel saves "CSV" with semicolons wherever the
+// comma is the decimal mark, which is most of Europe, and some systems export tabs. A
+// comma-only reader took such a file as one wide column and reported that the required
+// columns were missing, which named the wrong fault. Decided from the header line
+// alone, counting only outside quotes; a tie or no separator at all stays a comma.
+// Excel's own "sep=;" first line is honoured and skipped.
+const DELIMITERS = [",", ";", "\t"];
+export function detectDelimiter(text) {
+  let i = text.charCodeAt(0) === 0xfeff ? 1 : 0;
+  // Seven characters, not six: Excel on Windows ends the line with CR LF, and a
+  // six-character window cut the LF off, so the hint was missed on exactly the files
+  // that carry one and "sep=" was read as the header.
+  const hint = text.slice(i, i + 7).match(/^sep=(.)\r?\n/i);
+  if (hint) return { delimiter: hint[1], skip: i + hint[0].length };
+  const counts = Object.fromEntries(DELIMITERS.map((d) => [d, 0]));
+  let q = false;
+  for (let k = i; k < text.length; k++) {
+    const ch = text[k];
+    if (ch === '"') q = !q;
+    else if (!q && (ch === "\n" || ch === "\r")) break;
+    else if (!q && ch in counts) counts[ch]++;
+  }
+  let best = ",";
+  for (const d of DELIMITERS) if (counts[d] > counts[best]) best = d;
+  return { delimiter: best, skip: i };
+}
+
 export function parseCSV(text) {
   const rows = [];
-  let row = [], field = "", i = 0, q = false;
-  if (text.charCodeAt(0) === 0xfeff) i = 1;
+  const { delimiter, skip } = detectDelimiter(text);
+  let row = [], field = "", i = skip, q = false;
   for (; i < text.length; i++) {
     const ch = text[i];
     if (q) {
@@ -15,7 +41,7 @@ export function parseCSV(text) {
         if (text[i + 1] === '"') { field += '"'; i++; } else q = false;
       } else field += ch;
     } else if (ch === '"') q = true;
-    else if (ch === ",") { row.push(field); field = ""; }
+    else if (ch === delimiter) { row.push(field); field = ""; }
     else if (ch === "\n" || ch === "\r") {
       if (ch === "\r" && text[i + 1] === "\n") i++;
       row.push(field); field = "";
@@ -24,10 +50,10 @@ export function parseCSV(text) {
     } else field += ch;
   }
   if (field !== "" || row.length) { row.push(field); rows.push(row); }
-  if (!rows.length) return { headers: [], records: [] };
+  if (!rows.length) return { headers: [], records: [], delimiter };
   const headers = rows[0].map((h) => h.trim());
   const records = rows.slice(1).map((r) => Object.fromEntries(headers.map((h, k) => [h, r[k] ?? ""])));
-  return { headers, records };
+  return { headers, records, delimiter };
 }
 
 // ---------- column mapping ----------
@@ -497,7 +523,21 @@ const pctFloor = (x, d = 1) => {
 // "1 row" / "2 rows". Detail lines are read by people, and "1 rows" reads as a bug.
 const plural = (k, one, many = `${one}s`) => `${k.toLocaleString()} ${k === 1 ? one : many}`;
 const truthy = (v) => /^(y|yes|true|1|t)$/i.test(String(v).trim());
-const isClosedStatus = (s) => /solved|closed|resolved|done|complete/i.test(s);
+// Whole words only. Matching the letters anywhere read "Unresolved", "Unsolved" and
+// "Incomplete" as closed, so an open case with no close date was reported as a
+// contradiction between its status and its dates. "Not resolved" and "not yet closed"
+// are open too. Underscores and hyphens count as spaces, so "auto-closed" and
+// "closed_won" still read as closed.
+//
+// A negated phrase is taken out before the test rather than vetoing the whole status:
+// "Closed - not resolved" is a closed case with an unhappy ending, and a veto read it
+// as open.
+const CLOSED_WORD = /\b(solved|closed|resolved|done|completed?)\b/;
+const NEGATED_CLOSED = /\b(not|never|no longer)\s+(yet\s+)?(solved|closed|resolved|done|completed?)\b/g;
+export const isClosedStatus = (s) => {
+  const t = String(s ?? "").toLowerCase().replace(/[_\-\/]+/g, " ").replace(NEGATED_CLOSED, " ");
+  return CLOSED_WORD.test(t);
+};
 
 export function evalThreshold(value, t) {
   if (value == null || Number.isNaN(value)) return "needs_human";
@@ -1333,8 +1373,13 @@ export function runAudit({ records, mapping, headers = null, history = null, bot
   const perMonth = ec / months;
   const ai6Dates = dateHold("AI6");
   if (ai6Dates) set("AI6", ai6Dates.outcome, null, ai6Dates.display, ai6Dates.detail, ai6Dates.extra);
-  else set("AI6", u >= 20000 && perMonth >= 2000 ? "pass" : "warn", u, `${u.toLocaleString()} cases`,
-    `${u.toLocaleString()} cases, about ${Math.round(perMonth).toLocaleString()} email or chat a month. Forethought publishes 20,000+ historical and 2,000+ a month; most vendors publish nothing, so ask.`);
+  else {
+    // The minimums come from the rules, and the wording names no vendor: the source is
+    // cited under the check, and "most vendors publish nothing" is the actual finding.
+    const A6 = checkDef.AI6.params;
+    set("AI6", u >= A6.min_history_cases && perMonth >= A6.min_monthly_email_chat ? "pass" : "warn", u, `${u.toLocaleString()} cases`,
+      `${u.toLocaleString()} cases, about ${Math.round(perMonth).toLocaleString()} email or chat a month. The largest minimums a vendor has published are ${A6.min_history_cases.toLocaleString()}+ historical and ${A6.min_monthly_email_chat.toLocaleString()}+ a month; most vendors publish nothing, so ask.`);
+  }
 
   // B11. Judges the bot conversations export, not the case export: can a claimed
   // resolution be reached from the conversation to the cases that followed it?
@@ -1488,7 +1533,7 @@ export function runAudit({ records, mapping, headers = null, history = null, bot
     // build is the commit the page was deployed from, so a pasted report says which
     // build produced it. Read off the rules object like the rules version, which keeps
     // the engine a pure function of its inputs; the deploy workflow puts it there.
-    meta: { engine: ENGINE_VERSION, rules: rules.meta.version, rules_status: rules.meta.status,
+    meta: { version: String(rules.meta.version), rules_status: rules.meta.status,
       build: rules.meta.build || "unstamped", source,
       rows: n, cases: u, shape: L.shape, history_rows: history ? history.length : 0, bot_rows: botRows.length,
       bot_claimed: botRows.length ? botClaimed : null, bot_same_as_cases: botSameFile,
@@ -1671,13 +1716,33 @@ function computeSignal(s, ctx) {
     out.rows = ctx.rowsOf("group", byGroup.slice(0, 4), (g) => [g.key, pct(g.share, 1), plural(g.n, "case")]);
   } else if (s.id === "handoff") {
     const held = closed.filter((c) => c._owners === 1), handed = closed.filter((c) => c._owners > 1);
-    const cs = (a) => { const v = a.map((c) => Number(c.csat_score)).filter((x) => x >= 1); return v.length ? (v.reduce((p, q) => p + q, 0) / v.length).toFixed(2) : "n/a"; };
+    // An average with no count beside it invites the reader to trust two decimals
+    // that may rest on three surveys. The count is always shown, and below the
+    // evidence floor the average is withheld rather than printed with a warning.
+    const minN = (ctx.rules.evidence_floor || {}).min_cases ?? 30;
+    const cs = (a) => {
+      const v = a.map((c) => Number(c.csat_score)).filter((x) => x >= 1);
+      if (!v.length) return "CSAT: no responses";
+      if (v.length < minN) return `CSAT: too few responses to average (${v.length.toLocaleString()})`;
+      return `CSAT ${(v.reduce((p, q) => p + q, 0) / v.length).toFixed(2)} from ${v.length.toLocaleString()} responses`;
+    };
     out.headline = `${median(handed.map((c) => c._days))?.toFixed(1)} vs ${median(held.map((c) => c._days))?.toFixed(1)} days`;
     out.detail = "Median days to resolve, handed on versus held.";
-    out.rows = [["Held by one owner", `${median(held.map((c) => c._days))?.toFixed(1)} days`, `CSAT ${cs(held)}`], ["Handed on", `${median(handed.map((c) => c._days))?.toFixed(1)} days`, `CSAT ${cs(handed)}`]];
+    out.rows = [["Held by one owner", `${median(held.map((c) => c._days))?.toFixed(1)} days`, cs(held)], ["Handed on", `${median(handed.map((c) => c._days))?.toFixed(1)} days`, cs(handed)]];
   } else if (s.id === "theme_movers") {
     const t = U.map((c) => c._created).filter((x) => x != null);
-    const end = Math.max(...t), cut = end - 91 * DAY;
+    const recentDays = P.recent_days ?? 91;
+    const end = Math.max(...t), start = Math.min(...t), cut = end - recentDays * DAY;
+    // How much export there is before the recent window. The wording used to say "the
+    // nine months before" whatever the file covered. Too little before it and there is
+    // nothing to compare the recent window with, which is not the same as no change.
+    const priorDays = Math.max(0, Math.floor((cut - start) / DAY));
+    if (priorDays < (P.min_prior_days ?? 28)) {
+      const spanDays = Math.max(1, Math.round((end - start) / DAY) + 1);
+      return { ...out, state: "too_few", headline: undefined,
+        reason: `This export covers ${plural(spanDays, "day")}, so there is too little before the last ${recentDays} days to compare them with.` };
+    }
+    const priorWords = priorDays < 60 ? plural(priorDays, "day") : plural(Math.round(priorDays / 30.44), "month");
     const recent = U.filter((c) => c._created >= cut && real(c.reason)), prior = U.filter((c) => c._created < cut && real(c.reason));
     const share = (a) => { const m = new Map(); for (const c of a) m.set(c.reason, (m.get(c.reason) || 0) + 1); return m; };
     const r = share(recent), p = share(prior);
@@ -1700,7 +1765,7 @@ function computeSignal(s, ctx) {
     out.headline = ctx.quotable("reason")
       ? `${ctx.clip(big[0].k)} ${big[0].d > 0 ? "up" : "down"}`
       : `${plural(big.length, "reason")} moved`;
-    out.detail = "Change in share of cases, last quarter versus the nine months before.";
+    out.detail = `Change in share of cases, the last ${recentDays} days versus the ${priorWords} before.`;
     out.rows = ctx.rowsOf("reason", big.slice(0, 4), (m) => [m.k, `${m.d > 0 ? "+" : ""}${(m.d * 100).toFixed(1)} pts`, plural(m.n, "case")]);
   } else if (s.id === "open_risk") {
     const p70 = quantile(closed.map((c) => c._days), 0.7);
@@ -1741,7 +1806,7 @@ function groupShare(arr, keyFn, hitFn) {
 }
 
 // ---------- drivers: why most aren't ----------
-export function computeDrivers({ U, has, real, cautions = [] }) {
+export function computeDrivers({ U, has, real, rules = {}, cautions = [] }) {
   if (!has("account_id") || !has("churned")) return { available: false, reason: "Needs an account column and an account outcome (churned) column." };
   const stratKey = has("segment") ? "segment" : has("account_size") ? "account_size" : null;
   const acc = new Map();
@@ -1754,7 +1819,7 @@ export function computeDrivers({ U, has, real, cautions = [] }) {
   const any = (fn) => (a) => a.cases.some(fn);
   const ownersKnown = U.some((c) => c._owners != null);
   const flags = [
-    { id: "volume", label: "10 or more cases in the year", fn: (a) => a.cases.length >= 10, volume: true },
+    { id: "volume", label: "10 or more cases in this export", fn: (a) => a.cases.length >= 10, volume: true },
     { id: "priority", label: "Any high or urgent priority case", fn: any((c) => /high|urgent/i.test(c.priority || "")), need: "priority" },
     { id: "phone", label: "Any phone contact", fn: any((c) => /phone|call/i.test(c.channel || "")), need: "channel" },
     { id: "other", label: "Any case logged as Other or blank", fn: any((c) => !real(c.reason)), need: "reason" },
@@ -1784,7 +1849,13 @@ export function computeDrivers({ U, has, real, cautions = [] }) {
       ...(heard.length ? { cautions: heard } : {}) };
   });
   const churnRate = A.filter((a) => a.churned).length / A.length;
-  return { available: true, accounts: A.length, churn_rate: churnRate, controls: [stratKey ? (stratKey === "segment" ? "product" : "account size") : null, "case volume band"].filter(Boolean), results };
+  // What surviving the controls may be called, and the line that goes under the chart.
+  // Both come from the rules, so the wording has one home; the count is filled in here
+  // because only this function knows how many flags this export allowed it to test.
+  const D = rules.drivers || {};
+  return { available: true, accounts: A.length, churn_rate: churnRate, controls: [stratKey ? (stratKey === "segment" ? "product" : "account size") : null, "case volume band"].filter(Boolean), results,
+    tested: results.length, survives_label: D.survives_label || "still associated",
+    disclaimer: D.disclaimer ? D.disclaimer.replace("{tested}", String(results.length)) : null };
 }
 function orWoolf({ a, b, c, d }) {
   if ([a, b, c, d].some((x) => x === 0)) { a += 0.5; b += 0.5; c += 0.5; d += 0.5; }

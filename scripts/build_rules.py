@@ -155,8 +155,9 @@ for c in r["checks"]:
         errs.append(f"check {c['id']} requires_values but has no too_few_title")
 # theme movers reads its own per-reason minimum by name.
 tm = next((x for x in r.get("signals", []) if x["id"] == "theme_movers"), None)
-if tm and not isinstance((tm.get("params") or {}).get("min_cases_per_reason"), int):
-    errs.append("signal theme_movers has no integer params.min_cases_per_reason")
+for key in ("min_cases_per_reason", "recent_days", "min_prior_days"):
+    if tm and not isinstance((tm.get("params") or {}).get(key), int):
+        errs.append(f"signal theme_movers has no integer params.{key}")
 # C4 names the dirty-collapse case separately, and the engine reports both.
 for key in ("conflict_title", "conflict_fix"):
     if not next(c for c in r["checks"] if c["id"] == "C4").get(key):
@@ -185,6 +186,24 @@ for name, c in cautions.items():
 params = r.get("resolution_audit", {}).get("params", {})
 errs += [f"resolution_audit.params missing {p}" for p in
          ("return_windows_days", "escalation_within_minutes", "normalise_reasons") if p not in params]
+# AI6 reads its two minimums by name. They were hardcoded in the engine.
+ai6 = next((c for c in r["checks"] if c["id"] == "AI6"), None)
+if ai6:
+    for key in ("min_history_cases", "min_monthly_email_chat"):
+        if not isinstance((ai6.get("params") or {}).get(key), int):
+            errs.append(f"check AI6 has no integer params.{key}")
+# The churn chart must never ship without the line saying what it cannot show.
+dr = r.get("drivers") or {}
+if "{tested}" not in str(dr.get("disclaimer", "")):
+    errs.append("drivers.disclaimer is missing, or does not say how many flags were tested")
+if not str(dr.get("survives_label", "")).strip():
+    errs.append("drivers.survives_label is missing")
+# One version number, kept in rules.yaml. package.json has to carry a version of its
+# own because npm insists, so it is checked against this one here rather than trusted
+# to be bumped by hand alongside it, which is how the two came to disagree.
+pkg_version = json.loads((root / "package.json").read_text()).get("version")
+if str(pkg_version) != str(r["meta"]["version"]):
+    errs.append(f"package.json version {pkg_version} does not match rules.yaml meta.version {r['meta']['version']}")
 if errs:
     sys.exit("Rule errors:\n" + "\n".join(errs))
 # The build id. A placeholder in the committed artefact, replaced with the commit SHA

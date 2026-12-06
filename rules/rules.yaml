@@ -9,16 +9,18 @@
 #   higher: pass if value >= pass, warn if >= warn, else fail
 #   lower:  pass if value <= pass, warn if <= warn, else fail
 
-# VERSIONING. Both versions below must be bumped on any change to what the tool
-# reports: a new or changed check, threshold, outcome, floor or wording. Three
-# behaviour changes once shipped under one version pair, which left a pasted report
-# unable to say which build produced it. The report also carries meta.build, the
-# commit SHA, stamped into dist by the deploy workflow -- a commit cannot contain its
-# own SHA, so it is not committed, and an unstamped build says so rather than lying.
+# VERSIONING. There is one version number and it lives here. The report prints it,
+# package.json must carry the same one (the rules build fails if it does not), and the
+# engine has none of its own. There were three -- engine, package and rules -- each
+# bumped by hand and none agreeing, so a reader could not tell which build they were
+# looking at. Bump it on any change to what the tool reports: a new or changed check,
+# threshold, outcome, floor or wording. The report also carries meta.build, the commit
+# SHA, stamped into dist by the deploy workflow -- a commit cannot contain its own SHA,
+# so it is not committed, and an unstamped build says so rather than lying.
 meta:
-  version: 0.12.0
+  version: 0.13.0
   status: draft
-  updated: 2026-10-05
+  updated: 2026-12-06
   outcomes:
     pass: { label: Green, text: The data supports this. }
     warn: { label: Amber, text: Usable with care. The reason says what to watch. }
@@ -537,9 +539,17 @@ checks:
     reads_fields: [created_at, channel]
     title: Volume meets published vendor minimums
     failure_title: Volume is below some vendors' published minimums
-    metric: Total cases against Forethought's published 20,000+ historical tickets and 2,000+ email or chat tickets a month
+    metric: Total cases against the largest minimums a vendor has published, 20,000+ historical tickets and 2,000+ email or chat tickets a month
     why: Some vendors need a minimum history to train. Most don't publish one, so ask.
     fix: Ask each vendor for its minimum before a pilot.
+    # The figures are one vendor's published minimums, cited under Sources so a reader
+    # can check them. The rule's own wording names no vendor: this tool takes no side,
+    # and a check that reads as measuring you against one supplier takes one.
+    # PROVISIONAL, like every threshold here. They were hardcoded in the engine.
+    params:
+      min_history_cases: 20000
+      min_monthly_email_chat: 2000
+      provisional: true
     refs: [forethought-faq]
 
   - id: B11
@@ -626,8 +636,13 @@ signals:
     # A reason has to appear this many times before a move in its share means anything.
     # Provisional. Below it for every reason the signal says so, rather than reporting
     # "Stable", which is a finding it has no basis for.
-    params: { min_cases_per_reason: 30, provisional: true }
-    shows: Reasons rising or falling in the last quarter against the previous nine months
+    #
+    # recent_days is the window compared against everything before it; it was a bare 91
+    # in the engine. min_prior_days is how much "before" there has to be: the signal
+    # described itself as "last quarter versus the nine months before" whatever the file
+    # covered, so a four-month export was reported as a year. Both PROVISIONAL.
+    params: { min_cases_per_reason: 30, recent_days: 91, min_prior_days: 28, provisional: true }
+    shows: Reasons rising or falling in the most recent quarter against the rest of the export
     disclaimer: Shows what is moving, not why.
   - id: open_risk
     title: Open work at risk
@@ -701,6 +716,22 @@ resolution_audit:
     "Not contradicted" means silence, not success. It records only that no
     follow-up case appeared in the window: the customer may have given up, gone
     elsewhere, or left. Never report it as a resolution rate.
+
+# What the churn driver test may and may not be read as saying. Printed under the
+# chart, because the chart on its own invites the stronger reading.
+#
+# A flag that survives the controls was reported as one that "holds", under a heading
+# about churn drivers. Two things stop that being a cause. The export carries no date
+# for when an account decided to leave, so a case raised after the decision counts the
+# same as one raised before it. And a dozen flags are each tested at 95% confidence
+# with no allowance for there being a dozen. {tested} is substituted by the engine.
+drivers:
+  survives_label: still associated
+  disclaimer: >-
+    These are associations, not causes. The export has no date for when an account
+    decided to leave, so cases raised after that decision are counted too: a billing
+    or cancellation case is often what leaving looks like, not why it happened. And
+    with {tested} flags each tested at 95% confidence, one can clear the bar by chance.
 
 # Where the vendor column names in `fields` synonyms came from. Each name was read
 # from the page named here, not recalled. A vendor missing from this list is a vendor

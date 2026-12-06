@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { parseCSV, autoMap, mapColumns, headerVariants, runAudit, evalThreshold, nearDuplicate, collapseRows, readSummary, looksLikeSameFile, parseDate, dateOrderOf, looksLikeDate, twoDigitYearPivot } from "../src/engine.js";
+import { parseCSV, autoMap, mapColumns, headerVariants, runAudit, evalThreshold, nearDuplicate, collapseRows, readSummary, looksLikeSameFile, parseDate, dateOrderOf, looksLikeDate, twoDigitYearPivot, isClosedStatus } from "../src/engine.js";
 
 const rules = JSON.parse(readFileSync(new URL("../dist/rules.json", import.meta.url)));
 const expected = JSON.parse(readFileSync(new URL("../data/expected.json", import.meta.url)));
@@ -1342,15 +1342,26 @@ test("a different bot file is not mistaken for the case file", () => {
 });
 
 // ------------------------------------------------- which build produced this report
-// Three behaviour changes shipped under one engine/rules version pair, so a pasted
-// report could not say which build produced it. The versions are bumped by hand; what
-// is testable is that the report carries all three identifiers and that the build id
-// reaches it.
-test("the report says which engine, rules and build produced it", () => {
+// There were three version numbers -- engine, package and rules -- bumped by hand and
+// none agreeing. There is now one, kept in rules.yaml. The report carries it and the
+// build id, and nothing else that looks like a version.
+test("the report carries one version and the build that produced it", () => {
   const { report } = audit("history");
-  assert.match(report.meta.engine, /^\d+\.\d+\.\d+$/, "engine version");
-  assert.match(String(report.meta.rules), /^\d+\.\d+\.\d+$/, "rules version");
+  assert.match(report.meta.version, /^\d+\.\d+\.\d+$/, "version");
+  assert.equal(report.meta.version, String(rules.meta.version), "the report's version is the rules version");
   assert.ok(report.meta.build, "no build id in the report");
+  assert.equal(report.meta.engine, undefined, "a second version number is back in the report");
+  assert.equal(report.meta.rules, undefined, "a second version number is back in the report");
+});
+
+test("package.json carries the same version as the rules", () => {
+  const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url)));
+  assert.equal(pkg.version, String(rules.meta.version));
+});
+
+test("the engine declares no version of its own", () => {
+  const src = readFileSync(new URL("../src/engine.js", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /ENGINE_VERSION/);
 });
 
 // The committed build id must be the placeholder. A real SHA here would mean dist no
@@ -2067,4 +2078,179 @@ test("a US export with a 12-hour clock reads end to end", () => {
   assert.notEqual(r.checks.B4.outcome, "ambiguous_dates");
   // Same day, 9:15 to 16:45, so nothing is closed before it was created.
   assert.equal(r.checks.B4.outcome, "pass", r.checks.B4.detail);
+});
+
+// ------------------------------------------------------- which statuses mean closed
+// The pattern matched its letters anywhere in the word, so "Unresolved" and
+// "Incomplete" read as closed. Forty open cases with no close date came back as forty
+// contradictions between status and dates, and B4 went red on a clean file.
+test("a status is closed on a whole word, never on a fragment of one", () => {
+  for (const s of ["Closed", "Solved", "Resolved", "Done", "Complete", "Completed", "auto-closed", "Closed_Won", "Resolved - awaiting survey",
+    // Closed with an unhappy ending is still closed.
+    "Closed - not resolved", "Closed (Not Resolved)", "Closed as duplicate"])
+    assert.equal(isClosedStatus(s), true, s);
+  for (const s of ["Unresolved", "Unsolved", "Incomplete", "Not resolved", "Not yet closed", "not_done", "Open", "Pending", "On hold", "Reopened", ""])
+    assert.equal(isClosedStatus(s), false, s);
+});
+
+test("open cases whose status contains the letters of a closed one are not contradictions", () => {
+  const rows = [];
+  for (let i = 0; i < 40; i++) rows.push({ case_id: `U-${i}`, created_at: "2026-01-05", closed_at: "", status: i % 2 ? "Unresolved" : "Incomplete" });
+  for (let i = 0; i < 40; i++) rows.push({ case_id: `R-${i}`, created_at: "2026-01-05", closed_at: "2026-01-07", status: "Resolved" });
+  const headers = ["case_id", "created_at", "closed_at", "status"];
+  const r = runAudit({ records: rows, mapping: autoMap(headers, rules), headers, rules });
+  assert.equal(r.checks.B4.outcome, "pass", r.checks.B4.detail);
+});
+
+// ------------------------------------------------------------ no vendor in a verdict
+// AI6 measured volume "against Forethought's published" minimums, in its metric and
+// in the detail it printed. A tool that takes no side cannot have a check that reads
+// as measuring you against one supplier. The source stays cited; the wording is neutral.
+const VENDORS = /forethought|intercom|zendesk|\bada\b|decagon|salesforce|agentforce|freshdesk|hubspot/i;
+test("AI6 names no vendor in what it reports", () => {
+  for (const which of ["snapshot", "history"]) {
+    const c = audit(which).report.checks.AI6;
+    assert.doesNotMatch(String(c.detail), VENDORS, c.detail);
+  }
+  const def = rules.checks.find((c) => c.id === "AI6");
+  for (const key of ["title", "failure_title", "metric"]) assert.doesNotMatch(String(def[key]), VENDORS, `${key}: ${def[key]}`);
+});
+
+test("AI6 reads its minimums from the rules", () => {
+  const strict = structuredClone(rules);
+  strict.checks.find((c) => c.id === "AI6").params.min_history_cases = 1;
+  strict.checks.find((c) => c.id === "AI6").params.min_monthly_email_chat = 1;
+  assert.equal(audit("history", null, strict).report.checks.AI6.outcome, "pass");
+  assert.equal(audit("history").report.checks.AI6.outcome, expected.history.checks.AI6);
+});
+
+// ------------------------------------------------------ an average shows its count
+// Handed off versus held printed "CSAT 4.20" against "CSAT 3.80" and never said how
+// many surveys either rested on.
+test("the handoff signal shows how many responses each CSAT average rests on", () => {
+  const sig = audit("history").report.signals.find((x) => x.id === "handoff");
+  assert.equal(sig.rows.length, 2);
+  for (const row of sig.rows) assert.match(row[2], /^CSAT \d\.\d\d from [\d,]+ responses$/, row[2]);
+});
+
+test("a CSAT average below the evidence floor is withheld, with the count", () => {
+  const { headers, records } = load(FILES.history);
+  const mapping = autoMap(headers, rules);
+  let kept = 0;
+  const thin = records.map((r) => {
+    if (!String(r[mapping.csat_score] ?? "").trim()) return r;
+    return ++kept <= 12 ? r : { ...r, [mapping.csat_score]: "" };
+  });
+  const report = runAudit({ records: thin, mapping, headers, history: load("larkspur_history_log.csv").records, rules });
+  const sig = report.signals.find((x) => x.id === "handoff");
+  const cells = sig.rows.map((r) => r[2]);
+  for (const c of cells) assert.match(c, /too few responses to average \(\d+\)|no responses/, c);
+  for (const c of cells) assert.doesNotMatch(c, /\d\.\d\d/, `an average was printed: ${c}`);
+});
+
+// ------------------------------------------- what the churn chart may be read as saying
+// A flag that survived the controls was tagged "holds" under a heading about churn
+// drivers. The export has no date for when an account left, and a dozen flags are
+// tested with no allowance for there being a dozen, so "still associated" is as far as
+// it goes, and the report says why.
+test("the driver test says it shows association, and how many flags it tested", () => {
+  const d = audit("history").report.drivers;
+  assert.equal(d.tested, d.results.length);
+  assert.equal(d.survives_label, "still associated");
+  assert.match(d.disclaimer, /associations, not causes/i);
+  assert.match(d.disclaimer, new RegExp(`with ${d.results.length} flags`));
+  assert.doesNotMatch(d.disclaimer, /\{tested\}/, "the placeholder was printed raw");
+});
+
+test("the page never tags a surviving flag as one that holds or causes", () => {
+  const app = readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
+  assert.doesNotMatch(app, /holds: "holds"/);
+  assert.doesNotMatch(app, /hold up<\/strong>/);
+  assert.match(app, /still associated with churn/);
+  assert.match(app, /d\.disclaimer/);
+});
+
+// ------------------------------------------------- wording follows the period covered
+// Theme movers said "last quarter versus the nine months before" and the volume flag
+// said "in the year", whatever the file covered. A four-month export was described as
+// twelve.
+const span = (records, mapping, days) => {
+  const t = records.map((r) => parseDate(r[mapping.created_at])).filter((x) => x != null);
+  const end = Math.max(...t);
+  return records.filter((r) => { const c = parseDate(r[mapping.created_at]); return c != null && c > end - days * 86400000; });
+};
+
+test("theme movers describes the period the export actually covers", () => {
+  const full = audit("history").report.signals.find((x) => x.id === "theme_movers");
+  assert.match(full.detail, /the last 91 days versus the \d+ months before/, full.detail);
+  assert.doesNotMatch(full.detail, /nine months/);
+
+  const { headers, records } = load(FILES.history);
+  const mapping = autoMap(headers, rules);
+  const short = runAudit({ records: span(records, mapping, 150), mapping, headers, rules }).signals.find((x) => x.id === "theme_movers");
+  assert.match(short.detail || short.reason, /versus the (\d+ days|[12] months?) before|too little before/, short.detail || short.reason);
+});
+
+test("theme movers will not compare a quarter with nothing before it", () => {
+  const { headers, records } = load(FILES.history);
+  const mapping = autoMap(headers, rules);
+  const sig = runAudit({ records: span(records, mapping, 100), mapping, headers, rules }).signals.find((x) => x.id === "theme_movers");
+  assert.equal(sig.state, "too_few", sig.detail);
+  assert.match(sig.reason, /This export covers \d+ days/);
+  assert.equal(sig.rows, undefined, "a comparison was still printed");
+});
+
+test("no wording assumes the export covers a year", () => {
+  // Judged on what the report says, not on the source: the comments explaining the
+  // fix quote the old wording.
+  const { report } = audit("history");
+  assert.doesNotMatch(JSON.stringify([report.signals, report.drivers, report.checks]), /in the year|nine months/);
+  for (const sig of rules.signals) assert.doesNotMatch(String(sig.shows), /nine months|in the year/, sig.id);
+  const vol = report.drivers.results.find((x) => x.id === "volume");
+  assert.equal(vol.label, "10 or more cases in this export");
+});
+
+// ---------------------------------------------------------- semicolons and tabs
+// Excel saves "CSV" with semicolons wherever the comma is the decimal mark. A
+// comma-only reader took such a file as one column and blamed missing columns.
+test("a semicolon or tab separated export reads the same as its comma twin", () => {
+  const text = readFileSync(new URL(`../data/${FILES.snapshot}`, import.meta.url), "utf8");
+  const comma = parseCSV(text);
+  const want = runAudit({ records: comma.records, mapping: autoMap(comma.headers, rules), headers: comma.headers, rules });
+  for (const d of [";", "\t"]) {
+    // Rebuilt field by field, so a comma inside a quoted value survives the switch.
+    const q = (v) => (/["\n\r;\t,]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+    const twin = [comma.headers.map(q).join(d), ...comma.records.map((r) => comma.headers.map((h) => q(r[h])).join(d))].join("\n");
+    const got = parseCSV(twin);
+    assert.equal(got.delimiter, d);
+    assert.deepEqual(got.headers, comma.headers);
+    assert.deepEqual(got.records, comma.records);
+    const rep = runAudit({ records: got.records, mapping: autoMap(got.headers, rules), headers: got.headers, rules });
+    for (const id of Object.keys(want.checks)) assert.equal(rep.checks[id].outcome, want.checks[id].outcome, `${id} with ${JSON.stringify(d)}`);
+  }
+});
+
+test("the separator is read from the header line, outside quotes", () => {
+  assert.equal(parseCSV("a,b,c\n1,2,3\n").delimiter, ",");
+  assert.equal(parseCSV("a;b;c\n1;2;3\n").delimiter, ";");
+  assert.equal(parseCSV("a\tb\tc\n1\t2\t3\n").delimiter, "\t");
+  // A semicolon inside a quoted header is text, not a separator.
+  assert.deepEqual(parseCSV('"Reason; detail",b\nx,y\n').headers, ["Reason; detail", "b"]);
+  // A comma decimal in the data must not outvote the header.
+  assert.deepEqual(parseCSV("id;score\n1;4,5\n").records, [{ id: "1", score: "4,5" }]);
+  // One column and no separator at all is still a file.
+  assert.deepEqual(parseCSV("id\n1\n2\n").headers, ["id"]);
+  // A byte-order mark does not hide the first header.
+  assert.deepEqual(parseCSV("\ufeffa;b\n1;2\n").headers, ["a", "b"]);
+});
+
+test("Excel's sep= line is honoured and is not read as a header", () => {
+  // Both line endings: Excel on Windows writes CR LF, and that was the one missed.
+  for (const nl of ["\n", "\r\n"]) {
+    const got = parseCSV(["sep=;", "a;b", "1;2", ""].join(nl));
+    assert.deepEqual(got.headers, ["a", "b"], JSON.stringify(nl));
+    assert.deepEqual(got.records, [{ a: "1", b: "2" }], JSON.stringify(nl));
+  }
+  // The hint wins even where the header would have voted for a comma.
+  assert.deepEqual(parseCSV("sep=;\r\n\"a,x\";b\r\n1;2\r\n").headers, ["a,x", "b"]);
 });
