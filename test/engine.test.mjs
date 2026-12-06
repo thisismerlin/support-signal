@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { parseCSV, autoMap, mapColumns, headerVariants, runAudit, evalThreshold, nearDuplicate, collapseRows, readSummary, looksLikeSameFile, parseDate, dateOrderOf, looksLikeDate, twoDigitYearPivot, isClosedStatus, hasZone, setStatusWords } from "../src/engine.js";
+import { parseCSV, autoMap, mapColumns, headerVariants, runAudit, evalThreshold, nearDuplicate, collapseRows, readSummary, looksLikeSameFile, parseDate, dateOrderOf, looksLikeDate, twoDigitYearPivot, isClosedStatus, hasZone, setStatusWords, parseTable, parseJSONTable } from "../src/engine.js";
 
 const rules = JSON.parse(readFileSync(new URL("../dist/rules.json", import.meta.url)));
 const expected = JSON.parse(readFileSync(new URL("../data/expected.json", import.meta.url)));
@@ -2352,4 +2352,74 @@ test("without the rules' list the engine still reads English", () => {
   assert.equal(isClosedStatus("Closed"), true);
   assert.equal(isClosedStatus("Gelöst"), false);
   setStatusWords(rules.status_words);
+});
+
+// ------------------------------------------------------------------ reading JSON
+// Most AI agent vendors export conversations as JSON from an API. The page took CSV
+// only, so those files could not be opened. Every value below is invented; the shapes
+// follow what vendors document (nested objects, lists of objects, JSON inside a string).
+test("a JSON export reads to the same verdicts as its CSV twin", () => {
+  const csv = load(FILES.snapshot);
+  const want = runAudit({ records: csv.records, mapping: autoMap(csv.headers, rules), headers: csv.headers, rules });
+  for (const text of [JSON.stringify(csv.records), csv.records.map((r) => JSON.stringify(r)).join("\n"), JSON.stringify({ meta: { page: 1 }, data: csv.records })]) {
+    const got = parseTable(text);
+    assert.deepEqual(got.headers, csv.headers);
+    assert.deepEqual(got.records, csv.records);
+    const rep = runAudit({ records: got.records, mapping: autoMap(got.headers, rules), headers: got.headers, rules });
+    for (const id of Object.keys(want.checks)) assert.equal(rep.checks[id].outcome, want.checks[id].outcome, id);
+  }
+});
+
+test("the format and the list that was read are named", () => {
+  assert.equal(parseTable("a,b\n1,2\n").format, "csv");
+  assert.equal(parseTable('[{"a":1}]').format, "json");
+  assert.equal(parseTable('{"a":1}\n{"a":2}\n').format, "jsonl");
+  const wrapped = parseTable(JSON.stringify({ pages: { next: null }, conversations: [{ id: "c1" }, { id: "c2" }], teams: [{ id: "t1" }] }));
+  assert.equal(wrapped.json_path, "conversations", "the longest list of records is the one read");
+  assert.equal(wrapped.records.length, 2);
+});
+
+test("nested fields become columns named by their path", () => {
+  const got = parseJSONTable(JSON.stringify([{
+    id: "conv-1", created_at: 1772359200,
+    ai_agent: { resolution_state: "assumed_resolution", rating: 4, rating_remark: null },
+    contacts: { contacts: [{ id: "contact-9", external_id: "ext-9" }, { id: "contact-10" }] },
+    labels: ["billing", "vip", null],
+    session: JSON.stringify({ satisfactionScore: -1, email: null }),
+    note: "{not json, just text}",
+  }, { id: "conv-2", ai_agent: null }]));
+  const r = got.records[0];
+  assert.equal(r["ai_agent.resolution_state"], "assumed_resolution");
+  assert.equal(r["ai_agent.rating"], "4");
+  assert.equal(r["ai_agent.rating_remark"], "");
+  assert.equal(r["contacts.contacts.count"], "2");
+  assert.equal(r["contacts.contacts.0.id"], "contact-9");
+  assert.equal(r.labels, "billing; vip");
+  assert.equal(r["session.satisfactionScore"], "-1", "JSON carried inside a string is opened");
+  assert.equal(r["session.email"], "");
+  assert.equal(r.note, "{not json, just text}", "text that merely starts with a brace is left alone");
+  // A record that lacks a field still has the column, empty.
+  assert.equal(got.records[1]["ai_agent.resolution_state"], "");
+  assert.deepEqual(Object.keys(got.records[1]), got.headers);
+  assert.equal(parseDate(r.created_at), Date.UTC(2026, 2, 1, 10));
+});
+
+test("flattened names still map to the fields they describe", () => {
+  const rows = Array.from({ length: 40 }, (_, i) => ({ conversation: { id: `B${i}`, started_at: "2026-01-05T09:00:00Z", ended_at: "2026-01-05T09:05:00Z" }, intent: i % 2 ? "Login" : "Billing", account: { id: `A${i}` } }));
+  const t = parseTable(JSON.stringify(rows));
+  const { map } = mapColumns({ headers: t.headers, rules, scope: "bot", records: t.records });
+  assert.equal(map.bot_conversation_id, "conversation.id");
+  assert.equal(map.bot_started_at, "conversation.started_at");
+  assert.equal(map.bot_ended_at, "conversation.ended_at");
+  assert.equal(map.bot_intent, "intent");
+  assert.equal(map.account_id, "account.id");
+});
+
+test("JSON that cannot be read says so and returns nothing to judge", () => {
+  const bad = parseTable('[{"a": 1}, {"a": ');
+  assert.match(bad.error, /could not be read/);
+  assert.deepEqual([bad.headers, bad.records], [[], []]);
+  // A lone object is one record, and an empty list is an empty table, not an error.
+  assert.equal(parseTable('{"a": 1, "b": {"c": 2}}').records.length, 1);
+  assert.deepEqual(parseTable("[]").records, []);
 });

@@ -56,6 +56,96 @@ export function parseCSV(text) {
   return { headers, records, delimiter };
 }
 
+// ---------- JSON ----------
+// Most AI agent vendors hand their conversations over as JSON from an API, not as a
+// spreadsheet: a list of records, each with its fields nested inside one another. The
+// page took CSV only, so those exports could not be opened at all. This turns one
+// into the same {headers, records} table a CSV gives, and nothing downstream knows
+// the difference.
+//
+//   nested object   -> one column per leaf, named by its path: ai_agent.resolution_state
+//   list of values  -> one cell, joined with "; "
+//   list of objects -> <path>.count, plus the first one's fields as <path>.0.<field>.
+//                      A conversation usually has one customer, and the first is the
+//                      one a join needs; the count says when there were more.
+//   text holding JSON -> opened and flattened like any other object. One vendor ships
+//                      its session data, satisfaction score included, as a string.
+//
+// A file of one JSON object per line (JSONL) reads the same way. Where the list sits
+// inside a wrapper ({"data": [...]}) the longest list of objects is taken and named in
+// `json_path`, so the reader can see which one was read.
+const JSON_MAX_DEPTH = 6;
+function flattenInto(out, value, path, depth) {
+  if (value === null || value === undefined) { if (path) out[path] = ""; return; }
+  if (Array.isArray(value)) {
+    if (value.every((v) => v === null || typeof v !== "object")) { out[path] = value.filter((v) => v != null).join("; "); return; }
+    out[`${path}.count`] = String(value.length);
+    const first = value.find((v) => v && typeof v === "object");
+    if (first && depth < JSON_MAX_DEPTH) flattenInto(out, first, `${path}.0`, depth + 1);
+    return;
+  }
+  if (typeof value === "object") {
+    if (depth >= JSON_MAX_DEPTH) { out[path] = ""; return; }
+    for (const [k, v] of Object.entries(value)) flattenInto(out, v, path ? `${path}.${k}` : k, depth + 1);
+    return;
+  }
+  if (typeof value === "string") {
+    const t = value.trim();
+    if (t.length > 1 && t[0] === "{" && t[t.length - 1] === "}" && depth < JSON_MAX_DEPTH) {
+      try { const inner = JSON.parse(t); if (inner && typeof inner === "object" && !Array.isArray(inner)) { flattenInto(out, inner, path, depth + 1); return; } } catch { /* ordinary text that happens to start with a brace */ }
+    }
+    out[path] = value;
+    return;
+  }
+  out[path] = String(value);
+}
+
+// The list of records inside whatever was parsed, and where it was found.
+function recordsIn(value) {
+  if (Array.isArray(value)) return { rows: value, path: null };
+  if (!value || typeof value !== "object") return { rows: [], path: null };
+  let best = null;
+  const walk = (obj, path, depth) => {
+    for (const [k, v] of Object.entries(obj)) {
+      const here = path ? `${path}.${k}` : k;
+      if (Array.isArray(v) && v.some((x) => x && typeof x === "object" && !Array.isArray(x))) {
+        if (!best || v.length > best.rows.length) best = { rows: v, path: here };
+      } else if (v && typeof v === "object" && !Array.isArray(v) && depth < 2) walk(v, here, depth + 1);
+    }
+  };
+  walk(value, "", 0);
+  return best || { rows: [value], path: null };   // a single record on its own
+}
+
+export function parseJSONTable(text) {
+  const src = String(text ?? "").replace(/^\ufeff/, "").trim();
+  let value, format = "json";
+  try { value = JSON.parse(src); }
+  catch (whole) {
+    // Not one document. One object per line is the other shape these exports take.
+    const lines = src.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    try { value = lines.map((l) => JSON.parse(l)); format = "jsonl"; }
+    catch { return { headers: [], records: [], format: "json", error: `This looks like JSON but could not be read: ${whole.message}` }; }
+  }
+  const { rows, path } = recordsIn(value);
+  const flat = rows.filter((r) => r && typeof r === "object" && !Array.isArray(r)).map((r) => { const o = {}; flattenInto(o, r, "", 0); return o; });
+  const headers = [];
+  const seen = new Set();
+  for (const r of flat) for (const k of Object.keys(r)) if (!seen.has(k)) { seen.add(k); headers.push(k); }
+  // Every record carries every column, as a CSV row would: a field one record lacks is
+  // an empty cell, not a missing key the checks would have to guard against.
+  const records = flat.map((r) => Object.fromEntries(headers.map((h) => [h, r[h] ?? ""])));
+  return { headers, records, format, ...(path ? { json_path: path } : {}) };
+}
+
+// One door for an uploaded file, whatever it is. JSON is told by its first character;
+// anything else is a delimited file.
+export function parseTable(text) {
+  const first = String(text ?? "").replace(/^\ufeff/, "").trimStart()[0];
+  if (first === "[" || first === "{") return parseJSONTable(text);
+  return { ...parseCSV(text), format: "csv" };
+}
+
 // ---------- column mapping ----------
 // Real exports don't use our names. Matching is three steps: normalise a header into
 // a small set of plausible forms, score every field/header pair, then assign the best

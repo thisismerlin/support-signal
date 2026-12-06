@@ -18,7 +18,7 @@
 # SHA, stamped into dist by the deploy workflow -- a commit cannot contain its own SHA,
 # so it is not committed, and an unstamped build says so rather than lying.
 meta:
-  version: 0.13.0
+  version: 0.14.0
   status: draft
   updated: 2026-12-06
   outcomes:

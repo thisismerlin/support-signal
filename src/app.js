@@ -1,4 +1,4 @@
-// Support Signal page. Depends on engine functions (parseCSV, autoMap, mapColumns,
+// Support Signal page. Depends on engine functions (parseCSV, parseTable, autoMap, mapColumns,
 // readSummary, runAudit) and RULES being in scope.
 (function () {
   const $ = (s, el = document) => el.querySelector(s);
@@ -245,17 +245,20 @@
   function readFile(input) {
     return new Promise((res, rej) => { const f = input.files[0]; if (!f) return res(null); const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsText(f); });
   }
+  // How a JSON file was read, said at upload: which list inside it was taken.
+  const readAs = (t) => (t.format === "csv" ? "" : ` from ${t.format === "jsonl" ? "JSON lines" : "JSON"}${t.json_path ? `, the list under \u201c${t.json_path}\u201d` : ""}`);
   async function onCases() {
     const text = await readFile($("#file-cases"));
     if (!text) return;
-    state.upload = parseCSV(text);
+    state.upload = parseTable(text);
+    if (state.upload.error) { $("#upload-status").textContent = state.upload.error; return; }
     // Values are passed too: a column no name matches can still be inferred from them.
     const m = mapColumns({ headers: state.upload.headers, rules: RULES, records: state.upload.records });
     state.mapping = m.map;
     state.confidence = m.confidence;
     state.refused = m.refused || {};
     renderMapping();
-    $("#upload-status").textContent = `${state.upload.records.length.toLocaleString()} rows, ${state.upload.headers.length} columns read. Check the mapping, then run.`;
+    $("#upload-status").textContent = `${state.upload.records.length.toLocaleString()} ${state.upload.format === "csv" ? "rows" : "records"}, ${state.upload.headers.length} columns read${readAs(state.upload)}. Check the mapping, then run.`;
     renderRead();
   }
 
@@ -341,14 +344,17 @@
   }
   async function onHistory() {
     const text = await readFile($("#file-history"));
-    state.uploadHistory = text ? parseCSV(text).records : null;
+    const h = text ? parseTable(text) : null;
+    if (h && h.error) { state.uploadHistory = null; $("#history-status").textContent = h.error; return; }
+    state.uploadHistory = h ? h.records : null;
     $("#history-status").textContent = state.uploadHistory ? `${state.uploadHistory.length.toLocaleString()} change records read.` : "";
   }
   // Mapped in bot scope, so bot synonyms are never offered a case file's columns.
   async function onBot() {
     const text = await readFile($("#file-bot"));
     if (!text) { state.uploadBot = null; $("#bot-status").textContent = ""; return; }
-    const b = parseCSV(text);
+    const b = parseTable(text);
+    if (b.error) { state.uploadBot = null; $("#bot-status").textContent = b.error; return; }
     state.uploadBot = { records: b.records, headers: b.headers,
       mapping: mapColumns({ headers: b.headers, rules: RULES, scope: "bot", records: b.records }).map };
     const found = Object.keys(state.uploadBot.mapping).filter((k) => k.startsWith("bot_")).length;
