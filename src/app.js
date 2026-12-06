@@ -230,6 +230,7 @@
           <p class="s muted">Counted in this order, so a conversation that was both is counted once.</p>
           <div class="audit-rows">${by}</div></div>
       </div>
+      ${a.clock_caution ? `<div class="audit-tile audit-disc"><p>${esc(a.clock_caution)}</p></div>` : ""}
       <div class="audit-tile audit-disc"><p>${esc(a.disclaimer)}</p></div>
       ${demoNote}`;
   }
@@ -304,6 +305,15 @@
       else
         bits.push(`<li><strong>${label} dates could be read either way.</strong> All ${n(o.examined)} values work as day first or month first, so the order is yours to choose in the mapping table. Until then the checks that read dates are held back.</li>`);
     }
+    // Which columns named their time zone. Said once, and only when there is something
+    // to say: all of them, or the awkward case of some and not others.
+    const dated = Object.entries(L.date_order || {}).filter(([, o]) => o && o.values);
+    const names = (a) => a.map(([f]) => esc(((RULES.fields[f] || {}).label || f).toLowerCase())).join(", ").replace(/, ([^,]*)$/, " and $1");
+    const zoned = dated.filter(([, o]) => o.with_zone > 0), plain = dated.filter(([, o]) => !o.with_zone);
+    if (zoned.length && plain.length)
+      bits.push(`<li><strong>Some times name their time zone and some don't.</strong> Times in ${names(zoned)} carry a zone and were converted to UTC. Times in ${names(plain)} carry none and are read as written, so a gap measured between the two can be out by the difference.</li>`);
+    else if (zoned.length)
+      bits.push(`<li><strong>Times name their time zone</strong> and were converted to UTC.</li>`);
     if (twoDigit && RULES.date_order && RULES.date_order.century_rule)
       bits.push(`<li><strong>Two-digit years were read</strong>: ${esc(RULES.date_order.century_rule)}.</li>`);
     if (L.comments) {

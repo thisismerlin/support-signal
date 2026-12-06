@@ -712,6 +712,15 @@ resolution_audit:
     # landed in it as "not contradicted", which is the one answer it cannot be.
     escalation_within_minutes: 60
     normalise_reasons: true            # same-theme matching must fold near-duplicate reasons ("Login Issues", "Single sign-on") to their base theme, or real returns are missed
+  # The audit measures minutes between a bot conversation ending and a case opening,
+  # across two files. If one file's times say their zone and the other's don't, that
+  # gap is out by however far the unzoned file's clock sits from UTC, and the
+  # escalation window is the first thing to go wrong. Said beside the result.
+  clock_caution: >-
+    The bot file's times say which time zone they are in and the case file's do not,
+    or the other way round. Times with a zone were converted to UTC; the others are
+    read as written. Any gap measured between the two files may be out by the
+    difference, so treat the escalation count with care until both files carry a zone.
   disclaimer: >-
     "Not contradicted" means silence, not success. It records only that no
     follow-up case appeared in the window: the customer may have given up, gone

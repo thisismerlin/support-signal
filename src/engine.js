@@ -388,7 +388,24 @@ const utc = (y, mo, d, h = 0, mi = 0, se = 0) => {
 // The clock part, shared by both date patterns: hours, minutes, optional seconds, and
 // an optional AM or PM. Without the meridiem "2:05 PM" was read as 02:05, and "12:05 AM"
 // as 12:05 -- midnight reported as midday, twelve hours out, on every row.
-const TIME = "(?:[ T,]\\s*(\\d{1,2}):(\\d{2})(?::(\\d{2}))?\\s*([AaPp][Mm])?)?";
+//
+// Then the zone. An export out of an API usually says which zone its clock is in --
+// "Z", "+00:00", "-0500" -- and the offset was ignored, so 10:00+05:30 and 10:00Z read
+// as the same moment. Against a file written in local time, every gap between the two
+// was out by the difference, and a 60-minute window stops meaning anything. Fractions
+// of a second are allowed and dropped. Five groups: hour, minute, second, AM/PM, zone.
+const TIME = "(?:[ T,]\\s*(\\d{1,2}):(\\d{2})(?::(\\d{2})(?:[.,]\\d+)?)?\\s*([AaPp][Mm])?\\s*(Z|UTC|GMT|[+-]\\d{2}(?::?\\d{2})?)?(?![\\d:]))?";
+// A zone as milliseconds east of UTC, or null when the value names none. Null and
+// zero are different answers: one is "written in UTC", the other "didn't say".
+function zoneOffsetMs(z) {
+  if (!z) return null;
+  if (/^(z|utc|gmt)$/i.test(z)) return 0;
+  const m = z.match(/^([+-])(\d{2}):?(\d{2})?$/);
+  if (!m || +m[2] > 14 || +(m[3] || 0) > 59) return null;
+  return (m[1] === "-" ? -1 : 1) * (+m[2] * 60 + +(m[3] || 0)) * MINUTE_MS;
+}
+const MINUTE_MS = 60000;
+const shift = (t, z) => { if (t == null) return null; const off = zoneOffsetMs(z); return off == null ? t : t - off; };
 const ISO_FORM = new RegExp("^(\\d{4})-(\\d{1,2})-(\\d{1,2})" + TIME);
 // The year may be two digits: "25/03/26" is a real export's idea of a date. Which
 // century it means is a convention, not a fact, so the convention is declared in
@@ -418,12 +435,35 @@ const fullYear = (raw) => {
   if (String(raw).length === 4) return y;
   return y < yearPivot ? 2000 + y : 1900 + y;
 };
+// Each takes the same clock part as the numeric forms. It took none, so "Mar 1, 2026
+// 10:00 AM" was read as midnight and every duration lost its hours.
 const NAMED_FORMS = [
   // 12 March 2026
-  { re: /^(\d{1,2}) ([A-Za-z]{3,})\.? (\d{4})/, pick: (m) => [m[3], m[2], m[1]] },
+  { re: new RegExp("^(\\d{1,2}) ([A-Za-z]{3,})\\.? (\\d{4})" + TIME), pick: (m) => [m[3], m[2], m[1]] },
   // March 12, 2026
-  { re: /^([A-Za-z]{3,})\.? (\d{1,2}),? (\d{4})/, pick: (m) => [m[3], m[1], m[2]] },
+  { re: new RegExp("^([A-Za-z]{3,})\\.? (\\d{1,2}),? (\\d{4})" + TIME), pick: (m) => [m[3], m[1], m[2]] },
 ];
+// Seconds or milliseconds since 1970, which is how several APIs write a time. Only
+// between 2000 and 2100: a ten-digit number outside that is an ID, not a moment. Read
+// only from a column already mapped as a date -- looksLikeDate() below deliberately
+// does not accept these, or a column of ten-digit ticket numbers would be guessed as one.
+const EPOCH_MIN = Date.UTC(2000, 0, 1), EPOCH_MAX = Date.UTC(2100, 0, 1);
+function epochMs(s) {
+  if (!/^\d{10}(\d{3})?$/.test(s)) return null;
+  const t = s.length === 10 ? +s * 1000 : +s;
+  return t >= EPOCH_MIN && t < EPOCH_MAX ? t : null;
+}
+// Does this value say which zone its clock is in? Counted per column and reported, so
+// a file that mixes zoned and unzoned times says so instead of quietly comparing them.
+export function hasZone(v) {
+  const s = String(v ?? "").trim();
+  if (epochMs(s) != null) return true;                       // an epoch is UTC by definition
+  let m = s.match(ISO_FORM);
+  if (m) return zoneOffsetMs(m[8]) != null;
+  for (const f of NAMED_FORMS) { m = s.match(f.re); if (m) return zoneOffsetMs(m[8]) != null; }
+  m = s.match(NUM_FORM);
+  return !!m && zoneOffsetMs(m[9]) != null;
+}
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const monthByName = (w) => MONTHS.indexOf(String(w).slice(0, 3).toLowerCase()) + 1;
 
@@ -433,17 +473,20 @@ export function parseDate(v, order = null) {
   if (v == null) return null;
   const s = String(v).trim();
   if (!s) return null;
+  const epoch = epochMs(s);
+  if (epoch != null) return epoch;
   let m = s.match(ISO_FORM);
   if (m) {
     const h = hour24(+(m[4] || 0), m[7]);
-    return h == null ? null : utc(+m[1], +m[2], +m[3], h, +(m[5] || 0), +(m[6] || 0));
+    return h == null ? null : shift(utc(+m[1], +m[2], +m[3], h, +(m[5] || 0), +(m[6] || 0)), m[8]);
   }
   for (const f of NAMED_FORMS) {
     m = s.match(f.re);
     if (!m) continue;
     const [y, mon, d] = f.pick(m);
     const mo = monthByName(mon);
-    return mo ? utc(+y, mo, +d) : null;
+    const h = hour24(+(m[4] || 0), m[7]);
+    return mo && h != null ? shift(utc(+y, mo, +d, h, +(m[5] || 0), +(m[6] || 0)), m[8]) : null;
   }
   m = s.match(NUM_FORM);
   if (m) {
@@ -451,7 +494,7 @@ export function parseDate(v, order = null) {
     const a = +m[1], b = +m[3];
     const [d, mo] = order === "day_first" ? [a, b] : [b, a];
     const h = hour24(+(m[5] || 0), m[8]);
-    return h == null ? null : utc(fullYear(m[4]), mo, d, h, +(m[6] || 0), +(m[7] || 0));
+    return h == null ? null : shift(utc(fullYear(m[4]), mo, d, h, +(m[6] || 0), +(m[7] || 0)), m[9]);
   }
   return null;
 }
@@ -633,7 +676,10 @@ export function dateOrders({ records, map, rules, scope = "case", chosen = {} })
     const readable = vals.filter((v) => parseDate(v, o.order) != null).length;
     const share = readable / vals.length;
     const twoDigit = vals.filter((v) => { const m = v.match(NUM_FORM); return m && String(m[4]).length === 2; }).length;
-    out[k] = { ...o, values: vals.length, readable, readable_share: share,
+    // How many say which zone they are in. Reported, because a column that does and a
+    // column that doesn't can't be compared to the minute, and nothing else would say so.
+    const zoned = vals.filter(hasZone).length;
+    out[k] = { ...o, values: vals.length, readable, readable_share: share, with_zone: zoned,
       ...(twoDigit ? { two_digit_years: twoDigit } : {}) };
     if (share < minReadable) out[k] = { ...out[k], basis: "unreadable" };
   }
@@ -1420,6 +1466,16 @@ export function runAudit({ records, mapping, headers = null, history = null, bot
     ? dateOrders({ records: botRows, map: bot.mapping, rules, scope: "bot", chosen: date_order })
     : {};
   const resolution_audit = resolutionAudit({ bot, botRows, U, byIdKey: has("case_id"), rules, basis: b11Basis, real, orders: botOrders });
+  // Do the two files' clocks agree on whether they name a zone? All, some or none of a
+  // column's values: "some" is its own answer, because a half-zoned column is already
+  // not comparable with itself.
+  const zoneOf = (o) => (!o || !o.values ? null : o.with_zone === o.values ? "zoned" : o.with_zone ? "mixed" : "unzoned");
+  if (resolution_audit.available) {
+    const clock = { bot: zoneOf(botOrders.bot_ended_at), cases: zoneOf(orders.created_at) };
+    clock.comparable = clock.bot == null || clock.cases == null ? null : clock.bot === clock.cases && clock.bot !== "mixed";
+    resolution_audit.clock = clock;
+    if (clock.comparable === false) resolution_audit.clock_caution = (rules.resolution_audit || {}).clock_caution || null;
+  }
 
   // ---------- uses ----------
   // A use may need a file beyond the case export. It still reports its verdict

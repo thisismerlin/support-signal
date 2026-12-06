@@ -198,6 +198,9 @@ if "{tested}" not in str(dr.get("disclaimer", "")):
     errs.append("drivers.disclaimer is missing, or does not say how many flags were tested")
 if not str(dr.get("survives_label", "")).strip():
     errs.append("drivers.survives_label is missing")
+# The audit must be able to say when its two files' clocks can't be compared.
+if not str(r.get("resolution_audit", {}).get("clock_caution", "")).strip():
+    errs.append("resolution_audit.clock_caution is missing")
 # One version number, kept in rules.yaml. package.json has to carry a version of its
 # own because npm insists, so it is checked against this one here rather than trusted
 # to be bumped by hand alongside it, which is how the two came to disagree.

@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { parseCSV, autoMap, mapColumns, headerVariants, runAudit, evalThreshold, nearDuplicate, collapseRows, readSummary, looksLikeSameFile, parseDate, dateOrderOf, looksLikeDate, twoDigitYearPivot, isClosedStatus } from "../src/engine.js";
+import { parseCSV, autoMap, mapColumns, headerVariants, runAudit, evalThreshold, nearDuplicate, collapseRows, readSummary, looksLikeSameFile, parseDate, dateOrderOf, looksLikeDate, twoDigitYearPivot, isClosedStatus, hasZone } from "../src/engine.js";
 
 const rules = JSON.parse(readFileSync(new URL("../dist/rules.json", import.meta.url)));
 const expected = JSON.parse(readFileSync(new URL("../data/expected.json", import.meta.url)));
@@ -2253,4 +2253,71 @@ test("Excel's sep= line is honoured and is not read as a header", () => {
   }
   // The hint wins even where the header would have voted for a comma.
   assert.deepEqual(parseCSV("sep=;\r\n\"a,x\";b\r\n1;2\r\n").headers, ["a,x", "b"]);
+});
+
+// ------------------------------------------------------------ zones, epochs, clocks
+// An API export says which zone its clock is in, and the offset was ignored: 10:00Z
+// and 10:00+05:30 read as the same moment.
+const isoZ = (v, o) => { const t = parseDate(v, o); return t == null ? null : new Date(t).toISOString(); };
+test("a time zone offset moves the moment, and no offset leaves it as written", () => {
+  assert.equal(isoZ("2026-03-01T10:00:00Z"), "2026-03-01T10:00:00.000Z");
+  assert.equal(isoZ("2026-03-01T10:00:00+05:30"), "2026-03-01T04:30:00.000Z");
+  assert.equal(isoZ("2026-03-01 10:00:00 -0500"), "2026-03-01T15:00:00.000Z");
+  assert.equal(isoZ("2026-03-01T10:00:00.123456+00:00"), "2026-03-01T10:00:00.000Z");
+  assert.equal(isoZ("2026-03-01T10:00:00"), "2026-03-01T10:00:00.000Z");
+  assert.equal(isoZ("01/03/2026 10:00 PM +01:00", "day_first"), "2026-03-01T21:00:00.000Z");
+  // An offset no clock uses is not an offset.
+  assert.equal(isoZ("2026-03-01T10:00:00+25:00"), "2026-03-01T10:00:00.000Z");
+});
+
+test("hasZone tells a value that names its zone from one that does not", () => {
+  for (const v of ["2026-03-01T10:00:00Z", "2026-03-01T10:00:00+05:30", "2026-03-01 10:00 UTC", "1772359200"]) assert.equal(hasZone(v), true, v);
+  for (const v of ["2026-03-01T10:00:00", "2026-03-01", "01/03/2026 10:00", "Mar 1, 2026 10:00 AM", ""]) assert.equal(hasZone(v), false, v);
+});
+
+test("seconds and milliseconds since 1970 are read, within this century only", () => {
+  assert.equal(isoZ("1772359200"), "2026-03-01T10:00:00.000Z");
+  assert.equal(isoZ("1772359200000"), "2026-03-01T10:00:00.000Z");
+  assert.equal(isoZ("17723592"), null, "eight digits is not a moment");
+  assert.equal(isoZ("0000000001"), null, "1970 is an ID, not a support case");
+  assert.equal(isoZ("9999999999"), null, "the year 2286 is an ID too");
+});
+
+test("a column of ten-digit numbers is never guessed to be dates", () => {
+  assert.equal(looksLikeDate("1772359200"), false);
+  const headers = ["case_id", "created_at", "closed_at", "status", "ticket_number"];
+  const records = Array.from({ length: 40 }, (_, i) => ({ case_id: `C${i}`, created_at: "2026-01-05", closed_at: "2026-01-06", status: "Closed", ticket_number: String(1772359200 + i) }));
+  const { map } = mapColumns({ headers, rules, records });
+  for (const [k, h] of Object.entries(map)) if (h === "ticket_number") assert.notEqual(rules.fields[k].shape, "date", `${k} took the ticket numbers`);
+});
+
+test("a time after a named month is kept, not dropped to midnight", () => {
+  assert.equal(isoZ("Mar 1, 2026 10:00 AM"), "2026-03-01T10:00:00.000Z");
+  assert.equal(isoZ("1 March 2026 14:30"), "2026-03-01T14:30:00.000Z");
+  assert.equal(isoZ("March 1, 2026 11:15 PM"), "2026-03-01T23:15:00.000Z");
+  assert.equal(isoZ("March 1, 2026"), "2026-03-01T00:00:00.000Z");
+});
+
+test("the report counts how many values in each date column name a zone", () => {
+  const rows = Array.from({ length: 40 }, (_, i) => ({ case_id: `Z${i}`, created_at: "2026-01-05T09:00:00Z", closed_at: "2026-01-06 09:00", status: "Closed" }));
+  const headers = ["case_id", "created_at", "closed_at", "status"];
+  const r = runAudit({ records: rows, mapping: autoMap(headers, rules), headers, rules });
+  assert.equal(r.load.date_order.created_at.with_zone, 40);
+  assert.equal(r.load.date_order.closed_at.with_zone, 0);
+});
+
+// The audit measures minutes between two files. One in UTC and one in local time and
+// the escalation window is wrong on every row, with nothing on the page to say so.
+test("the audit says when its two files' clocks cannot be compared", () => {
+  const same = audit("history", botFile(BOT_FILES.with_history)).report.resolution_audit;
+  assert.equal(same.clock.comparable, true);
+  assert.equal(same.clock_caution, undefined);
+
+  const b = botFile(BOT_FILES.with_history);
+  const zoned = { ...b, records: b.records.map((r) => ({ ...r, [b.mapping.bot_started_at]: `${r[b.mapping.bot_started_at]} +00:00`, [b.mapping.bot_ended_at]: `${r[b.mapping.bot_ended_at]} +00:00` })) };
+  const mixed = audit("history", zoned).report.resolution_audit;
+  assert.deepEqual([mixed.clock.bot, mixed.clock.cases, mixed.clock.comparable], ["zoned", "unzoned", false]);
+  assert.match(mixed.clock_caution, /time zone/);
+  // +00:00 changes no moment, so the verdicts themselves must not move.
+  assert.deepEqual(mixed.buckets, same.buckets);
 });
