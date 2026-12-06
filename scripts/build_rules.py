@@ -155,8 +155,9 @@ for c in r["checks"]:
         errs.append(f"check {c['id']} requires_values but has no too_few_title")
 # theme movers reads its own per-reason minimum by name.
 tm = next((x for x in r.get("signals", []) if x["id"] == "theme_movers"), None)
-if tm and not isinstance((tm.get("params") or {}).get("min_cases_per_reason"), int):
-    errs.append("signal theme_movers has no integer params.min_cases_per_reason")
+for key in ("min_cases_per_reason", "recent_days", "min_prior_days"):
+    if tm and not isinstance((tm.get("params") or {}).get(key), int):
+        errs.append(f"signal theme_movers has no integer params.{key}")
 # C4 names the dirty-collapse case separately, and the engine reports both.
 for key in ("conflict_title", "conflict_fix"):
     if not next(c for c in r["checks"] if c["id"] == "C4").get(key):

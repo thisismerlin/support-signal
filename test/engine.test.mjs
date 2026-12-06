@@ -2167,3 +2167,43 @@ test("the page never tags a surviving flag as one that holds or causes", () => {
   assert.match(app, /still associated with churn/);
   assert.match(app, /d\.disclaimer/);
 });
+
+// ------------------------------------------------- wording follows the period covered
+// Theme movers said "last quarter versus the nine months before" and the volume flag
+// said "in the year", whatever the file covered. A four-month export was described as
+// twelve.
+const span = (records, mapping, days) => {
+  const t = records.map((r) => parseDate(r[mapping.created_at])).filter((x) => x != null);
+  const end = Math.max(...t);
+  return records.filter((r) => { const c = parseDate(r[mapping.created_at]); return c != null && c > end - days * 86400000; });
+};
+
+test("theme movers describes the period the export actually covers", () => {
+  const full = audit("history").report.signals.find((x) => x.id === "theme_movers");
+  assert.match(full.detail, /the last 91 days versus the \d+ months before/, full.detail);
+  assert.doesNotMatch(full.detail, /nine months/);
+
+  const { headers, records } = load(FILES.history);
+  const mapping = autoMap(headers, rules);
+  const short = runAudit({ records: span(records, mapping, 150), mapping, headers, rules }).signals.find((x) => x.id === "theme_movers");
+  assert.match(short.detail || short.reason, /versus the (\d+ days|[12] months?) before|too little before/, short.detail || short.reason);
+});
+
+test("theme movers will not compare a quarter with nothing before it", () => {
+  const { headers, records } = load(FILES.history);
+  const mapping = autoMap(headers, rules);
+  const sig = runAudit({ records: span(records, mapping, 100), mapping, headers, rules }).signals.find((x) => x.id === "theme_movers");
+  assert.equal(sig.state, "too_few", sig.detail);
+  assert.match(sig.reason, /This export covers \d+ days/);
+  assert.equal(sig.rows, undefined, "a comparison was still printed");
+});
+
+test("no wording assumes the export covers a year", () => {
+  // Judged on what the report says, not on the source: the comments explaining the
+  // fix quote the old wording.
+  const { report } = audit("history");
+  assert.doesNotMatch(JSON.stringify([report.signals, report.drivers, report.checks]), /in the year|nine months/);
+  for (const sig of rules.signals) assert.doesNotMatch(String(sig.shows), /nine months|in the year/, sig.id);
+  const vol = report.drivers.results.find((x) => x.id === "volume");
+  assert.equal(vol.label, "10 or more cases in this export");
+});

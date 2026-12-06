@@ -1700,7 +1700,18 @@ function computeSignal(s, ctx) {
     out.rows = [["Held by one owner", `${median(held.map((c) => c._days))?.toFixed(1)} days`, cs(held)], ["Handed on", `${median(handed.map((c) => c._days))?.toFixed(1)} days`, cs(handed)]];
   } else if (s.id === "theme_movers") {
     const t = U.map((c) => c._created).filter((x) => x != null);
-    const end = Math.max(...t), cut = end - 91 * DAY;
+    const recentDays = P.recent_days ?? 91;
+    const end = Math.max(...t), start = Math.min(...t), cut = end - recentDays * DAY;
+    // How much export there is before the recent window. The wording used to say "the
+    // nine months before" whatever the file covered. Too little before it and there is
+    // nothing to compare the recent window with, which is not the same as no change.
+    const priorDays = Math.max(0, Math.floor((cut - start) / DAY));
+    if (priorDays < (P.min_prior_days ?? 28)) {
+      const spanDays = Math.max(1, Math.round((end - start) / DAY) + 1);
+      return { ...out, state: "too_few", headline: undefined,
+        reason: `This export covers ${plural(spanDays, "day")}, so there is too little before the last ${recentDays} days to compare them with.` };
+    }
+    const priorWords = priorDays < 60 ? plural(priorDays, "day") : plural(Math.round(priorDays / 30.44), "month");
     const recent = U.filter((c) => c._created >= cut && real(c.reason)), prior = U.filter((c) => c._created < cut && real(c.reason));
     const share = (a) => { const m = new Map(); for (const c of a) m.set(c.reason, (m.get(c.reason) || 0) + 1); return m; };
     const r = share(recent), p = share(prior);
@@ -1723,7 +1734,7 @@ function computeSignal(s, ctx) {
     out.headline = ctx.quotable("reason")
       ? `${ctx.clip(big[0].k)} ${big[0].d > 0 ? "up" : "down"}`
       : `${plural(big.length, "reason")} moved`;
-    out.detail = "Change in share of cases, last quarter versus the nine months before.";
+    out.detail = `Change in share of cases, the last ${recentDays} days versus the ${priorWords} before.`;
     out.rows = ctx.rowsOf("reason", big.slice(0, 4), (m) => [m.k, `${m.d > 0 ? "+" : ""}${(m.d * 100).toFixed(1)} pts`, plural(m.n, "case")]);
   } else if (s.id === "open_risk") {
     const p70 = quantile(closed.map((c) => c._days), 0.7);
@@ -1777,7 +1788,7 @@ export function computeDrivers({ U, has, real, rules = {}, cautions = [] }) {
   const any = (fn) => (a) => a.cases.some(fn);
   const ownersKnown = U.some((c) => c._owners != null);
   const flags = [
-    { id: "volume", label: "10 or more cases in the year", fn: (a) => a.cases.length >= 10, volume: true },
+    { id: "volume", label: "10 or more cases in this export", fn: (a) => a.cases.length >= 10, volume: true },
     { id: "priority", label: "Any high or urgent priority case", fn: any((c) => /high|urgent/i.test(c.priority || "")), need: "priority" },
     { id: "phone", label: "Any phone contact", fn: any((c) => /phone|call/i.test(c.channel || "")), need: "channel" },
     { id: "other", label: "Any case logged as Other or blank", fn: any((c) => !real(c.reason)), need: "reason" },

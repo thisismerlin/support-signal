@@ -636,8 +636,13 @@ signals:
     # A reason has to appear this many times before a move in its share means anything.
     # Provisional. Below it for every reason the signal says so, rather than reporting
     # "Stable", which is a finding it has no basis for.
-    params: { min_cases_per_reason: 30, provisional: true }
-    shows: Reasons rising or falling in the last quarter against the previous nine months
+    #
+    # recent_days is the window compared against everything before it; it was a bare 91
+    # in the engine. min_prior_days is how much "before" there has to be: the signal
+    # described itself as "last quarter versus the nine months before" whatever the file
+    # covered, so a four-month export was reported as a year. Both PROVISIONAL.
+    params: { min_cases_per_reason: 30, recent_days: 91, min_prior_days: 28, provisional: true }
+    shows: Reasons rising or falling in the most recent quarter against the rest of the export
     disclaimer: Shows what is moving, not why.
   - id: open_risk
     title: Open work at risk
