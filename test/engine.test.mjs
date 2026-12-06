@@ -2121,3 +2121,27 @@ test("AI6 reads its minimums from the rules", () => {
   assert.equal(audit("history", null, strict).report.checks.AI6.outcome, "pass");
   assert.equal(audit("history").report.checks.AI6.outcome, expected.history.checks.AI6);
 });
+
+// ------------------------------------------------------ an average shows its count
+// Handed off versus held printed "CSAT 4.20" against "CSAT 3.80" and never said how
+// many surveys either rested on.
+test("the handoff signal shows how many responses each CSAT average rests on", () => {
+  const sig = audit("history").report.signals.find((x) => x.id === "handoff");
+  assert.equal(sig.rows.length, 2);
+  for (const row of sig.rows) assert.match(row[2], /^CSAT \d\.\d\d from [\d,]+ responses$/, row[2]);
+});
+
+test("a CSAT average below the evidence floor is withheld, with the count", () => {
+  const { headers, records } = load(FILES.history);
+  const mapping = autoMap(headers, rules);
+  let kept = 0;
+  const thin = records.map((r) => {
+    if (!String(r[mapping.csat_score] ?? "").trim()) return r;
+    return ++kept <= 12 ? r : { ...r, [mapping.csat_score]: "" };
+  });
+  const report = runAudit({ records: thin, mapping, headers, history: load("larkspur_history_log.csv").records, rules });
+  const sig = report.signals.find((x) => x.id === "handoff");
+  const cells = sig.rows.map((r) => r[2]);
+  for (const c of cells) assert.match(c, /too few responses to average \(\d+\)|no responses/, c);
+  for (const c of cells) assert.doesNotMatch(c, /\d\.\d\d/, `an average was printed: ${c}`);
+});

@@ -1685,10 +1685,19 @@ function computeSignal(s, ctx) {
     out.rows = ctx.rowsOf("group", byGroup.slice(0, 4), (g) => [g.key, pct(g.share, 1), plural(g.n, "case")]);
   } else if (s.id === "handoff") {
     const held = closed.filter((c) => c._owners === 1), handed = closed.filter((c) => c._owners > 1);
-    const cs = (a) => { const v = a.map((c) => Number(c.csat_score)).filter((x) => x >= 1); return v.length ? (v.reduce((p, q) => p + q, 0) / v.length).toFixed(2) : "n/a"; };
+    // An average with no count beside it invites the reader to trust two decimals
+    // that may rest on three surveys. The count is always shown, and below the
+    // evidence floor the average is withheld rather than printed with a warning.
+    const minN = (ctx.rules.evidence_floor || {}).min_cases ?? 30;
+    const cs = (a) => {
+      const v = a.map((c) => Number(c.csat_score)).filter((x) => x >= 1);
+      if (!v.length) return "CSAT: no responses";
+      if (v.length < minN) return `CSAT: too few responses to average (${v.length.toLocaleString()})`;
+      return `CSAT ${(v.reduce((p, q) => p + q, 0) / v.length).toFixed(2)} from ${v.length.toLocaleString()} responses`;
+    };
     out.headline = `${median(handed.map((c) => c._days))?.toFixed(1)} vs ${median(held.map((c) => c._days))?.toFixed(1)} days`;
     out.detail = "Median days to resolve, handed on versus held.";
-    out.rows = [["Held by one owner", `${median(held.map((c) => c._days))?.toFixed(1)} days`, `CSAT ${cs(held)}`], ["Handed on", `${median(handed.map((c) => c._days))?.toFixed(1)} days`, `CSAT ${cs(handed)}`]];
+    out.rows = [["Held by one owner", `${median(held.map((c) => c._days))?.toFixed(1)} days`, cs(held)], ["Handed on", `${median(handed.map((c) => c._days))?.toFixed(1)} days`, cs(handed)]];
   } else if (s.id === "theme_movers") {
     const t = U.map((c) => c._created).filter((x) => x != null);
     const end = Math.max(...t), cut = end - 91 * DAY;
