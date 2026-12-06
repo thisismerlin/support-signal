@@ -2099,3 +2099,25 @@ test("open cases whose status contains the letters of a closed one are not contr
   const r = runAudit({ records: rows, mapping: autoMap(headers, rules), headers, rules });
   assert.equal(r.checks.B4.outcome, "pass", r.checks.B4.detail);
 });
+
+// ------------------------------------------------------------ no vendor in a verdict
+// AI6 measured volume "against Forethought's published" minimums, in its metric and
+// in the detail it printed. A tool that takes no side cannot have a check that reads
+// as measuring you against one supplier. The source stays cited; the wording is neutral.
+const VENDORS = /forethought|intercom|zendesk|\bada\b|decagon|salesforce|agentforce|freshdesk|hubspot/i;
+test("AI6 names no vendor in what it reports", () => {
+  for (const which of ["snapshot", "history"]) {
+    const c = audit(which).report.checks.AI6;
+    assert.doesNotMatch(String(c.detail), VENDORS, c.detail);
+  }
+  const def = rules.checks.find((c) => c.id === "AI6");
+  for (const key of ["title", "failure_title", "metric"]) assert.doesNotMatch(String(def[key]), VENDORS, `${key}: ${def[key]}`);
+});
+
+test("AI6 reads its minimums from the rules", () => {
+  const strict = structuredClone(rules);
+  strict.checks.find((c) => c.id === "AI6").params.min_history_cases = 1;
+  strict.checks.find((c) => c.id === "AI6").params.min_monthly_email_chat = 1;
+  assert.equal(audit("history", null, strict).report.checks.AI6.outcome, "pass");
+  assert.equal(audit("history").report.checks.AI6.outcome, expected.history.checks.AI6);
+});

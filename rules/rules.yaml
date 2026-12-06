@@ -539,9 +539,17 @@ checks:
     reads_fields: [created_at, channel]
     title: Volume meets published vendor minimums
     failure_title: Volume is below some vendors' published minimums
-    metric: Total cases against Forethought's published 20,000+ historical tickets and 2,000+ email or chat tickets a month
+    metric: Total cases against the largest minimums a vendor has published, 20,000+ historical tickets and 2,000+ email or chat tickets a month
     why: Some vendors need a minimum history to train. Most don't publish one, so ask.
     fix: Ask each vendor for its minimum before a pilot.
+    # The figures are one vendor's published minimums, cited under Sources so a reader
+    # can check them. The rule's own wording names no vendor: this tool takes no side,
+    # and a check that reads as measuring you against one supplier takes one.
+    # PROVISIONAL, like every threshold here. They were hardcoded in the engine.
+    params:
+      min_history_cases: 20000
+      min_monthly_email_chat: 2000
+      provisional: true
     refs: [forethought-faq]
 
   - id: B11

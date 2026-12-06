@@ -185,6 +185,12 @@ for name, c in cautions.items():
 params = r.get("resolution_audit", {}).get("params", {})
 errs += [f"resolution_audit.params missing {p}" for p in
          ("return_windows_days", "escalation_within_minutes", "normalise_reasons") if p not in params]
+# AI6 reads its two minimums by name. They were hardcoded in the engine.
+ai6 = next((c for c in r["checks"] if c["id"] == "AI6"), None)
+if ai6:
+    for key in ("min_history_cases", "min_monthly_email_chat"):
+        if not isinstance((ai6.get("params") or {}).get(key), int):
+            errs.append(f"check AI6 has no integer params.{key}")
 # One version number, kept in rules.yaml. package.json has to carry a version of its
 # own because npm insists, so it is checked against this one here rather than trusted
 # to be bumped by hand alongside it, which is how the two came to disagree.

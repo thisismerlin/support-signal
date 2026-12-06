@@ -1342,8 +1342,13 @@ export function runAudit({ records, mapping, headers = null, history = null, bot
   const perMonth = ec / months;
   const ai6Dates = dateHold("AI6");
   if (ai6Dates) set("AI6", ai6Dates.outcome, null, ai6Dates.display, ai6Dates.detail, ai6Dates.extra);
-  else set("AI6", u >= 20000 && perMonth >= 2000 ? "pass" : "warn", u, `${u.toLocaleString()} cases`,
-    `${u.toLocaleString()} cases, about ${Math.round(perMonth).toLocaleString()} email or chat a month. Forethought publishes 20,000+ historical and 2,000+ a month; most vendors publish nothing, so ask.`);
+  else {
+    // The minimums come from the rules, and the wording names no vendor: the source is
+    // cited under the check, and "most vendors publish nothing" is the actual finding.
+    const A6 = checkDef.AI6.params;
+    set("AI6", u >= A6.min_history_cases && perMonth >= A6.min_monthly_email_chat ? "pass" : "warn", u, `${u.toLocaleString()} cases`,
+      `${u.toLocaleString()} cases, about ${Math.round(perMonth).toLocaleString()} email or chat a month. The largest minimums a vendor has published are ${A6.min_history_cases.toLocaleString()}+ historical and ${A6.min_monthly_email_chat.toLocaleString()}+ a month; most vendors publish nothing, so ask.`);
+  }
 
   // B11. Judges the bot conversations export, not the case export: can a claimed
   // resolution be reached from the conversation to the cases that followed it?
