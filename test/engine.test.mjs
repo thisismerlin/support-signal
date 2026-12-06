@@ -2085,7 +2085,9 @@ test("a US export with a 12-hour clock reads end to end", () => {
 // "Incomplete" read as closed. Forty open cases with no close date came back as forty
 // contradictions between status and dates, and B4 went red on a clean file.
 test("a status is closed on a whole word, never on a fragment of one", () => {
-  for (const s of ["Closed", "Solved", "Resolved", "Done", "Complete", "Completed", "auto-closed", "Closed_Won", "Resolved - awaiting survey"])
+  for (const s of ["Closed", "Solved", "Resolved", "Done", "Complete", "Completed", "auto-closed", "Closed_Won", "Resolved - awaiting survey",
+    // Closed with an unhappy ending is still closed.
+    "Closed - not resolved", "Closed (Not Resolved)", "Closed as duplicate"])
     assert.equal(isClosedStatus(s), true, s);
   for (const s of ["Unresolved", "Unsolved", "Incomplete", "Not resolved", "Not yet closed", "not_done", "Open", "Pending", "On hold", "Reopened", ""])
     assert.equal(isClosedStatus(s), false, s);
@@ -2243,7 +2245,12 @@ test("the separator is read from the header line, outside quotes", () => {
 });
 
 test("Excel's sep= line is honoured and is not read as a header", () => {
-  const got = parseCSV("sep=;\na;b\n1;2\n");
-  assert.deepEqual(got.headers, ["a", "b"]);
-  assert.deepEqual(got.records, [{ a: "1", b: "2" }]);
+  // Both line endings: Excel on Windows writes CR LF, and that was the one missed.
+  for (const nl of ["\n", "\r\n"]) {
+    const got = parseCSV(["sep=;", "a;b", "1;2", ""].join(nl));
+    assert.deepEqual(got.headers, ["a", "b"], JSON.stringify(nl));
+    assert.deepEqual(got.records, [{ a: "1", b: "2" }], JSON.stringify(nl));
+  }
+  // The hint wins even where the header would have voted for a comma.
+  assert.deepEqual(parseCSV("sep=;\r\n\"a,x\";b\r\n1;2\r\n").headers, ["a,x", "b"]);
 });

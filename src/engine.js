@@ -12,7 +12,10 @@
 const DELIMITERS = [",", ";", "\t"];
 export function detectDelimiter(text) {
   let i = text.charCodeAt(0) === 0xfeff ? 1 : 0;
-  const hint = text.slice(i, i + 6).match(/^sep=(.)\r?\n/i);
+  // Seven characters, not six: Excel on Windows ends the line with CR LF, and a
+  // six-character window cut the LF off, so the hint was missed on exactly the files
+  // that carry one and "sep=" was read as the header.
+  const hint = text.slice(i, i + 7).match(/^sep=(.)\r?\n/i);
   if (hint) return { delimiter: hint[1], skip: i + hint[0].length };
   const counts = Object.fromEntries(DELIMITERS.map((d) => [d, 0]));
   let q = false;
@@ -525,11 +528,15 @@ const truthy = (v) => /^(y|yes|true|1|t)$/i.test(String(v).trim());
 // contradiction between its status and its dates. "Not resolved" and "not yet closed"
 // are open too. Underscores and hyphens count as spaces, so "auto-closed" and
 // "closed_won" still read as closed.
+//
+// A negated phrase is taken out before the test rather than vetoing the whole status:
+// "Closed - not resolved" is a closed case with an unhappy ending, and a veto read it
+// as open.
 const CLOSED_WORD = /\b(solved|closed|resolved|done|completed?)\b/;
-const NEGATED_CLOSED = /\b(not|never|no longer)\s+(yet\s+)?(solved|closed|resolved|done|completed?)\b/;
+const NEGATED_CLOSED = /\b(not|never|no longer)\s+(yet\s+)?(solved|closed|resolved|done|completed?)\b/g;
 export const isClosedStatus = (s) => {
-  const t = String(s ?? "").toLowerCase().replace(/[_\-\/]+/g, " ");
-  return CLOSED_WORD.test(t) && !NEGATED_CLOSED.test(t);
+  const t = String(s ?? "").toLowerCase().replace(/[_\-\/]+/g, " ").replace(NEGATED_CLOSED, " ");
+  return CLOSED_WORD.test(t);
 };
 
 export function evalThreshold(value, t) {
