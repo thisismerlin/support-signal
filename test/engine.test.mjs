@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { parseCSV, autoMap, mapColumns, headerVariants, runAudit, evalThreshold, nearDuplicate, collapseRows, readSummary, looksLikeSameFile, parseDate, dateOrderOf, looksLikeDate, twoDigitYearPivot, isClosedStatus, hasZone } from "../src/engine.js";
+import { parseCSV, autoMap, mapColumns, headerVariants, runAudit, evalThreshold, nearDuplicate, collapseRows, readSummary, looksLikeSameFile, parseDate, dateOrderOf, looksLikeDate, twoDigitYearPivot, isClosedStatus, hasZone, setStatusWords } from "../src/engine.js";
 
 const rules = JSON.parse(readFileSync(new URL("../dist/rules.json", import.meta.url)));
 const expected = JSON.parse(readFileSync(new URL("../data/expected.json", import.meta.url)));
@@ -2320,4 +2320,36 @@ test("the audit says when its two files' clocks cannot be compared", () => {
   assert.match(mixed.clock_caution, /time zone/);
   // +00:00 changes no moment, so the verdicts themselves must not move.
   assert.deepEqual(mixed.buckets, same.buckets);
+});
+
+// ------------------------------------------------------ closed, in other languages
+// The closed words were English and lived in the engine. A German, French or Romanian
+// export had no closed cases, and every one with a close date read as a contradiction.
+test("a closed status is recognised in the languages the rules list", () => {
+  setStatusWords(rules.status_words);
+  for (const s of ["Gelöst", "Geschlossen", "Erledigt", "Fermé", "Résolu", "Clôturée", "Gesloten", "Opgelost", "Închis", "Rezolvat", "Cerrado", "Resuelto", "Chiuso", "Fechado",
+    "Ticket fermé", "GELÖST", "Fermé - sans réponse"])
+    assert.equal(isClosedStatus(s), true, s);
+  for (const s of ["Nicht gelöst", "Noch nicht gelöst", "Ungelöst", "Non résolu", "Pas encore fermé", "Niet opgelost", "Nerezolvat", "No resuelto", "Não resolvido",
+    "Offen", "En cours", "In behandeling", "Deschis", "Abierto"])
+    assert.equal(isClosedStatus(s), false, s);
+  // The English cases the first fix settled still hold.
+  for (const s of ["Closed - not resolved", "Closed - no response", "auto-closed", "Closed_Won"]) assert.equal(isClosedStatus(s), true, s);
+  for (const s of ["Unresolved", "Incomplete", "Not yet closed", "No longer resolved", "not_done"]) assert.equal(isClosedStatus(s), false, s);
+});
+
+test("a French export's closed cases are not reported as contradictions", () => {
+  const rows = [];
+  for (let i = 0; i < 40; i++) rows.push({ case_id: `F-${i}`, created_at: "2026-01-05", closed_at: "2026-01-07", status: i % 2 ? "Fermé" : "Résolu" });
+  for (let i = 0; i < 40; i++) rows.push({ case_id: `O-${i}`, created_at: "2026-01-05", closed_at: "", status: "En cours" });
+  const headers = ["case_id", "created_at", "closed_at", "status"];
+  const r = runAudit({ records: rows, mapping: autoMap(headers, rules), headers, rules });
+  assert.equal(r.checks.B4.outcome, "pass", r.checks.B4.detail);
+});
+
+test("without the rules' list the engine still reads English", () => {
+  setStatusWords(null);
+  assert.equal(isClosedStatus("Closed"), true);
+  assert.equal(isClosedStatus("Gelöst"), false);
+  setStatusWords(rules.status_words);
 });

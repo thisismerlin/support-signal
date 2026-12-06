@@ -107,6 +107,70 @@ date_order:
   inferred: "{field} is mapped to \u201c{column}\u201d, where nothing settles the order on its own, so it is read the same way as {from}, which the file does settle. Change it in the mapping table if that is wrong."
   mixed: "{field} is mapped to \u201c{column}\u201d, which holds both orders: some values are only valid read day-first and others only month-first. That is two date formats in one column rather than one order to choose, so it needs fixing in the export before these dates can be read."
 
+# Which status words mean a case is closed, and which words turn that round. The list
+# was English only and lived in the engine, so "Gelöst", "Fermé" and "Rezolvat" all
+# read as open: every closed case in a German, French or Romanian export came back as
+# a contradiction between its status and its close date.
+#
+# Whole words, lower case, matched after splitting the status on anything that is not
+# a letter or a digit. A negation only counts directly before a closed word (or with
+# one filler word between), so "Closed - no response" stays closed and "Nicht gelöst"
+# does not. PROVISIONAL and certainly incomplete: a status in a language not listed
+# here reads as open, and the fix is a word added to this list, not a code change.
+status_words:
+  provisional: true
+  closed:
+    # English
+    - solved
+    - closed
+    - resolved
+    - done
+    - complete
+    - completed
+    # German
+    - gelöst
+    - geschlossen
+    - erledigt
+    - abgeschlossen
+    # French
+    - fermé
+    - fermée
+    - résolu
+    - résolue
+    - clôturé
+    - clôturée
+    - terminé
+    - terminée
+    # Dutch
+    - gesloten
+    - opgelost
+    - afgehandeld
+    - voltooid
+    # Romanian
+    - închis
+    - închisă
+    - rezolvat
+    - rezolvată
+    - finalizat
+    - finalizată
+    # Spanish
+    - cerrado
+    - cerrada
+    - resuelto
+    - resuelta
+    # Italian
+    - chiuso
+    - chiusa
+    - risolto
+    - risolta
+    # Portuguese
+    - fechado
+    - fechada
+    - resolvido
+    - resolvida
+  negations: [not, never, "no", nicht, nie, non, pas, niet, nooit, nu, não]
+  fillers: [yet, longer, noch, encore, nog, încă, todavía, ancora, ainda]
+
 placeholders: ["", "n/a", "na", "none", "null", "-", "--", "tbc", "tbd", "unknown", "other", "general", "misc", "miscellaneous", "not set", "(blank)"]
 junk_text: ["help", "urgent", "question", "issue", "problem", "re:", "fw:", "hi", "hello", "support", "asap", "query"]
 team_words: ["tier", "l1", "l2", "l3", "team", "escalated", "escalation", "queue", "transfer", "transferred", "backlog"]

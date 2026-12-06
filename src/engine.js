@@ -568,18 +568,36 @@ const plural = (k, one, many = `${one}s`) => `${k.toLocaleString()} ${k === 1 ? 
 const truthy = (v) => /^(y|yes|true|1|t)$/i.test(String(v).trim());
 // Whole words only. Matching the letters anywhere read "Unresolved", "Unsolved" and
 // "Incomplete" as closed, so an open case with no close date was reported as a
-// contradiction between its status and its dates. "Not resolved" and "not yet closed"
-// are open too. Underscores and hyphens count as spaces, so "auto-closed" and
-// "closed_won" still read as closed.
+// contradiction between its status and its dates.
 //
-// A negated phrase is taken out before the test rather than vetoing the whole status:
-// "Closed - not resolved" is a closed case with an unhappy ending, and a veto read it
-// as open.
-const CLOSED_WORD = /\b(solved|closed|resolved|done|completed?)\b/;
-const NEGATED_CLOSED = /\b(not|never|no longer)\s+(yet\s+)?(solved|closed|resolved|done|completed?)\b/g;
+// The words come from rules.status_words. They were English and lived here, so a
+// German, French or Romanian export had no closed cases at all. The status is split
+// on anything that is not a letter or a digit -- not on \b, which only knows ASCII and
+// breaks "gelöst" in two -- and each word looked up.
+//
+// A negation directly before a closed word, or with one filler between ("not yet
+// closed", "noch nicht gelöst"), cancels that word and nothing else: "Closed - not
+// resolved" is a closed case with an unhappy ending, and "Closed - no response" has
+// no closed word after its "no" at all.
+const DEFAULT_STATUS_WORDS = { closed: ["solved", "closed", "resolved", "done", "complete", "completed"],
+  negations: ["not", "never", "no"], fillers: ["yet", "longer"] };
+let statusWords = null;
+export function setStatusWords(sw) {
+  const src = sw && Array.isArray(sw.closed) && sw.closed.length ? sw : DEFAULT_STATUS_WORDS;
+  statusWords = { closed: new Set(src.closed), negations: new Set(src.negations || []), fillers: new Set(src.fillers || []) };
+}
+setStatusWords(null);
 export const isClosedStatus = (s) => {
-  const t = String(s ?? "").toLowerCase().replace(/[_\-\/]+/g, " ").replace(NEGATED_CLOSED, " ");
-  return CLOSED_WORD.test(t);
+  const words = String(s ?? "").toLowerCase().normalize("NFC").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const W = statusWords;
+  for (let i = 0; i < words.length; i++) {
+    if (!W.closed.has(words[i])) continue;
+    const negated = W.negations.has(words[i - 1]) || (W.fillers.has(words[i - 1]) && W.negations.has(words[i - 2]))
+      // "nicht" follows its filler in German ("noch nicht"), precedes it in English ("not yet").
+      || (W.negations.has(words[i - 1]) && W.fillers.has(words[i - 2]));
+    if (!negated) return true;
+  }
+  return false;
 };
 
 export function evalThreshold(value, t) {
@@ -637,6 +655,8 @@ export const dateFieldsOf = (rules, scope = "case") => Object.keys(rules.fields)
 export function dateOrders({ records, map, rules, scope = "case", chosen = {} }) {
   const D = rules.date_order || {};
   setTwoDigitYearPivot(D.two_digit_year_pivot);
+  // Set here for the same reason: this runs before any case is derived, on every path.
+  setStatusWords(rules.status_words);
   const minReadable = D.min_readable_share ?? 0;
   const fields = dateFieldsOf(rules, scope).filter((k) => map[k]);
   const out = {};
