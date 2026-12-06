@@ -2207,3 +2207,43 @@ test("no wording assumes the export covers a year", () => {
   const vol = report.drivers.results.find((x) => x.id === "volume");
   assert.equal(vol.label, "10 or more cases in this export");
 });
+
+// ---------------------------------------------------------- semicolons and tabs
+// Excel saves "CSV" with semicolons wherever the comma is the decimal mark. A
+// comma-only reader took such a file as one column and blamed missing columns.
+test("a semicolon or tab separated export reads the same as its comma twin", () => {
+  const text = readFileSync(new URL(`../data/${FILES.snapshot}`, import.meta.url), "utf8");
+  const comma = parseCSV(text);
+  const want = runAudit({ records: comma.records, mapping: autoMap(comma.headers, rules), headers: comma.headers, rules });
+  for (const d of [";", "\t"]) {
+    // Rebuilt field by field, so a comma inside a quoted value survives the switch.
+    const q = (v) => (/["\n\r;\t,]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+    const twin = [comma.headers.map(q).join(d), ...comma.records.map((r) => comma.headers.map((h) => q(r[h])).join(d))].join("\n");
+    const got = parseCSV(twin);
+    assert.equal(got.delimiter, d);
+    assert.deepEqual(got.headers, comma.headers);
+    assert.deepEqual(got.records, comma.records);
+    const rep = runAudit({ records: got.records, mapping: autoMap(got.headers, rules), headers: got.headers, rules });
+    for (const id of Object.keys(want.checks)) assert.equal(rep.checks[id].outcome, want.checks[id].outcome, `${id} with ${JSON.stringify(d)}`);
+  }
+});
+
+test("the separator is read from the header line, outside quotes", () => {
+  assert.equal(parseCSV("a,b,c\n1,2,3\n").delimiter, ",");
+  assert.equal(parseCSV("a;b;c\n1;2;3\n").delimiter, ";");
+  assert.equal(parseCSV("a\tb\tc\n1\t2\t3\n").delimiter, "\t");
+  // A semicolon inside a quoted header is text, not a separator.
+  assert.deepEqual(parseCSV('"Reason; detail",b\nx,y\n').headers, ["Reason; detail", "b"]);
+  // A comma decimal in the data must not outvote the header.
+  assert.deepEqual(parseCSV("id;score\n1;4,5\n").records, [{ id: "1", score: "4,5" }]);
+  // One column and no separator at all is still a file.
+  assert.deepEqual(parseCSV("id\n1\n2\n").headers, ["id"]);
+  // A byte-order mark does not hide the first header.
+  assert.deepEqual(parseCSV("\ufeffa;b\n1;2\n").headers, ["a", "b"]);
+});
+
+test("Excel's sep= line is honoured and is not read as a header", () => {
+  const got = parseCSV("sep=;\na;b\n1;2\n");
+  assert.deepEqual(got.headers, ["a", "b"]);
+  assert.deepEqual(got.records, [{ a: "1", b: "2" }]);
+});

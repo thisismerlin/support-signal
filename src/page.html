@@ -426,9 +426,9 @@ footer p { max-width: 86ch; }
     <div class="section-head"><h2 id="up-h">Check your own data.</h2>
       <p>Export cases as CSV from your helpdesk. Remove names, emails and any text you don't want analysed first. The file is read by this page only.</p></div>
     <div class="files">
-      <label for="file-cases">Cases (CSV)<span>One row per case, or one row per case comment or email. Twelve months is a good start.</span><input type="file" id="file-cases" accept=".csv,text/csv"></label>
-      <label for="file-history">Change history (optional CSV)<span>Columns: case_id, changed_at, field, old_value, new_value.</span><input type="file" id="file-history" accept=".csv,text/csv"></label>
-      <label for="file-bot">Bot conversations (optional CSV)<span>One row per AI conversation. Needed for the resolution audit.</span><input type="file" id="file-bot" accept=".csv,text/csv"></label>
+      <label for="file-cases">Cases (CSV)<span>One row per case, or one row per case comment or email. Twelve months is a good start.</span><input type="file" id="file-cases" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values"></label>
+      <label for="file-history">Change history (optional CSV)<span>Columns: case_id, changed_at, field, old_value, new_value.</span><input type="file" id="file-history" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values"></label>
+      <label for="file-bot">Bot conversations (optional CSV)<span>One row per AI conversation. Needed for the resolution audit.</span><input type="file" id="file-bot" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values"></label>
     </div>
     <p class="status" id="upload-status" aria-live="polite">Choose a cases file to begin.</p>
     <p class="status" id="history-status" aria-live="polite"></p>

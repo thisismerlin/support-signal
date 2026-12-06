@@ -3,10 +3,34 @@
 // its version number included: the engine has none of its own.
 
 // ---------- CSV ----------
+// Which character separates the fields. Excel saves "CSV" with semicolons wherever the
+// comma is the decimal mark, which is most of Europe, and some systems export tabs. A
+// comma-only reader took such a file as one wide column and reported that the required
+// columns were missing, which named the wrong fault. Decided from the header line
+// alone, counting only outside quotes; a tie or no separator at all stays a comma.
+// Excel's own "sep=;" first line is honoured and skipped.
+const DELIMITERS = [",", ";", "\t"];
+export function detectDelimiter(text) {
+  let i = text.charCodeAt(0) === 0xfeff ? 1 : 0;
+  const hint = text.slice(i, i + 6).match(/^sep=(.)\r?\n/i);
+  if (hint) return { delimiter: hint[1], skip: i + hint[0].length };
+  const counts = Object.fromEntries(DELIMITERS.map((d) => [d, 0]));
+  let q = false;
+  for (let k = i; k < text.length; k++) {
+    const ch = text[k];
+    if (ch === '"') q = !q;
+    else if (!q && (ch === "\n" || ch === "\r")) break;
+    else if (!q && ch in counts) counts[ch]++;
+  }
+  let best = ",";
+  for (const d of DELIMITERS) if (counts[d] > counts[best]) best = d;
+  return { delimiter: best, skip: i };
+}
+
 export function parseCSV(text) {
   const rows = [];
-  let row = [], field = "", i = 0, q = false;
-  if (text.charCodeAt(0) === 0xfeff) i = 1;
+  const { delimiter, skip } = detectDelimiter(text);
+  let row = [], field = "", i = skip, q = false;
   for (; i < text.length; i++) {
     const ch = text[i];
     if (q) {
@@ -14,7 +38,7 @@ export function parseCSV(text) {
         if (text[i + 1] === '"') { field += '"'; i++; } else q = false;
       } else field += ch;
     } else if (ch === '"') q = true;
-    else if (ch === ",") { row.push(field); field = ""; }
+    else if (ch === delimiter) { row.push(field); field = ""; }
     else if (ch === "\n" || ch === "\r") {
       if (ch === "\r" && text[i + 1] === "\n") i++;
       row.push(field); field = "";
@@ -23,10 +47,10 @@ export function parseCSV(text) {
     } else field += ch;
   }
   if (field !== "" || row.length) { row.push(field); rows.push(row); }
-  if (!rows.length) return { headers: [], records: [] };
+  if (!rows.length) return { headers: [], records: [], delimiter };
   const headers = rows[0].map((h) => h.trim());
   const records = rows.slice(1).map((r) => Object.fromEntries(headers.map((h, k) => [h, r[k] ?? ""])));
-  return { headers, records };
+  return { headers, records, delimiter };
 }
 
 // ---------- column mapping ----------
