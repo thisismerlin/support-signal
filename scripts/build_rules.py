@@ -185,6 +185,12 @@ for name, c in cautions.items():
 params = r.get("resolution_audit", {}).get("params", {})
 errs += [f"resolution_audit.params missing {p}" for p in
          ("return_windows_days", "escalation_within_minutes", "normalise_reasons") if p not in params]
+# One version number, kept in rules.yaml. package.json has to carry a version of its
+# own because npm insists, so it is checked against this one here rather than trusted
+# to be bumped by hand alongside it, which is how the two came to disagree.
+pkg_version = json.loads((root / "package.json").read_text()).get("version")
+if str(pkg_version) != str(r["meta"]["version"]):
+    errs.append(f"package.json version {pkg_version} does not match rules.yaml meta.version {r['meta']['version']}")
 if errs:
     sys.exit("Rule errors:\n" + "\n".join(errs))
 # The build id. A placeholder in the committed artefact, replaced with the commit SHA

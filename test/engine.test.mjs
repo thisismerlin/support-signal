@@ -1342,15 +1342,26 @@ test("a different bot file is not mistaken for the case file", () => {
 });
 
 // ------------------------------------------------- which build produced this report
-// Three behaviour changes shipped under one engine/rules version pair, so a pasted
-// report could not say which build produced it. The versions are bumped by hand; what
-// is testable is that the report carries all three identifiers and that the build id
-// reaches it.
-test("the report says which engine, rules and build produced it", () => {
+// There were three version numbers -- engine, package and rules -- bumped by hand and
+// none agreeing. There is now one, kept in rules.yaml. The report carries it and the
+// build id, and nothing else that looks like a version.
+test("the report carries one version and the build that produced it", () => {
   const { report } = audit("history");
-  assert.match(report.meta.engine, /^\d+\.\d+\.\d+$/, "engine version");
-  assert.match(String(report.meta.rules), /^\d+\.\d+\.\d+$/, "rules version");
+  assert.match(report.meta.version, /^\d+\.\d+\.\d+$/, "version");
+  assert.equal(report.meta.version, String(rules.meta.version), "the report's version is the rules version");
   assert.ok(report.meta.build, "no build id in the report");
+  assert.equal(report.meta.engine, undefined, "a second version number is back in the report");
+  assert.equal(report.meta.rules, undefined, "a second version number is back in the report");
+});
+
+test("package.json carries the same version as the rules", () => {
+  const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url)));
+  assert.equal(pkg.version, String(rules.meta.version));
+});
+
+test("the engine declares no version of its own", () => {
+  const src = readFileSync(new URL("../src/engine.js", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /ENGINE_VERSION/);
 });
 
 // The committed build id must be the placeholder. A real SHA here would mean dist no

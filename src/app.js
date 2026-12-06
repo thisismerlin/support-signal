@@ -49,7 +49,7 @@
     // The build goes next to the versions: a pasted report has to be traceable to the
     // commit that produced it, and "unstamped" is the honest answer for a page opened
     // straight out of a clone rather than served from a deploy.
-    $("#stamp").textContent = `Rules ${r.meta.rules} (${r.meta.rules_status}), engine ${r.meta.engine}, build ${r.meta.build}`
+    $("#stamp").textContent = `Version ${r.meta.version} (${r.meta.rules_status}), build ${r.meta.build}`
       + `, run ${new Date(r.meta.generated).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}`;
   }
 

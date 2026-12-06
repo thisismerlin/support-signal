@@ -1,6 +1,6 @@
 {
   "name": "support-signal",
-  "version": "0.2.0",
+  "version": "0.13.0",
   "description": "Checks whether support case data can answer the questions you're about to spend money on.",
   "type": "module",
   "license": "MIT",

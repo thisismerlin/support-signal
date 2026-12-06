@@ -1,7 +1,6 @@
 // Support Signal engine. Pure functions, no dependencies; runs in the browser and in Node.
-// Everything it judges comes from the rules object (compiled from rules/rules.yaml).
-
-export const ENGINE_VERSION = "0.9.0";
+// Everything it judges comes from the rules object (compiled from rules/rules.yaml),
+// its version number included: the engine has none of its own.
 
 // ---------- CSV ----------
 export function parseCSV(text) {
@@ -1488,7 +1487,7 @@ export function runAudit({ records, mapping, headers = null, history = null, bot
     // build is the commit the page was deployed from, so a pasted report says which
     // build produced it. Read off the rules object like the rules version, which keeps
     // the engine a pure function of its inputs; the deploy workflow puts it there.
-    meta: { engine: ENGINE_VERSION, rules: rules.meta.version, rules_status: rules.meta.status,
+    meta: { version: String(rules.meta.version), rules_status: rules.meta.status,
       build: rules.meta.build || "unstamped", source,
       rows: n, cases: u, shape: L.shape, history_rows: history ? history.length : 0, bot_rows: botRows.length,
       bot_claimed: botRows.length ? botClaimed : null, bot_same_as_cases: botSameFile,

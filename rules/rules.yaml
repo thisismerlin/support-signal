@@ -9,16 +9,18 @@
 #   higher: pass if value >= pass, warn if >= warn, else fail
 #   lower:  pass if value <= pass, warn if <= warn, else fail
 
-# VERSIONING. Both versions below must be bumped on any change to what the tool
-# reports: a new or changed check, threshold, outcome, floor or wording. Three
-# behaviour changes once shipped under one version pair, which left a pasted report
-# unable to say which build produced it. The report also carries meta.build, the
-# commit SHA, stamped into dist by the deploy workflow -- a commit cannot contain its
-# own SHA, so it is not committed, and an unstamped build says so rather than lying.
+# VERSIONING. There is one version number and it lives here. The report prints it,
+# package.json must carry the same one (the rules build fails if it does not), and the
+# engine has none of its own. There were three -- engine, package and rules -- each
+# bumped by hand and none agreeing, so a reader could not tell which build they were
+# looking at. Bump it on any change to what the tool reports: a new or changed check,
+# threshold, outcome, floor or wording. The report also carries meta.build, the commit
+# SHA, stamped into dist by the deploy workflow -- a commit cannot contain its own SHA,
+# so it is not committed, and an unstamped build says so rather than lying.
 meta:
-  version: 0.12.0
+  version: 0.13.0
   status: draft
-  updated: 2026-10-05
+  updated: 2026-12-06
   outcomes:
     pass: { label: Green, text: The data supports this. }
     warn: { label: Amber, text: Usable with care. The reason says what to watch. }
