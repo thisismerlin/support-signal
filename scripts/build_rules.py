@@ -198,6 +198,19 @@ if "{tested}" not in str(dr.get("disclaimer", "")):
     errs.append("drivers.disclaimer is missing, or does not say how many flags were tested")
 if not str(dr.get("survives_label", "")).strip():
     errs.append("drivers.survives_label is missing")
+# The audit must be able to say when its two files' clocks can't be compared.
+if not str(r.get("resolution_audit", {}).get("clock_caution", "")).strip():
+    errs.append("resolution_audit.clock_caution is missing")
+# The engine splits a status into lower-case words and looks each up in these lists, so
+# an entry with a capital, a space or a hyphen in it could never match anything.
+sw = r.get("status_words") or {}
+for key in ("closed", "negations", "fillers"):
+    words = sw.get(key)
+    if not isinstance(words, list) or not words:
+        errs.append(f"status_words.{key} must be a non-empty list")
+        continue
+    errs += [f"status_words.{key} {w!r} is not one lower-case word" for w in words
+             if not isinstance(w, str) or w != w.lower() or not re.fullmatch(r"[^\W_]+", w)]
 # One version number, kept in rules.yaml. package.json has to carry a version of its
 # own because npm insists, so it is checked against this one here rather than trusted
 # to be bumped by hand alongside it, which is how the two came to disagree.

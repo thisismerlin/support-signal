@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { parseCSV, autoMap, mapColumns, headerVariants, runAudit, evalThreshold, nearDuplicate, collapseRows, readSummary, looksLikeSameFile, parseDate, dateOrderOf, looksLikeDate, twoDigitYearPivot, isClosedStatus } from "../src/engine.js";
+import { parseCSV, autoMap, mapColumns, headerVariants, runAudit, evalThreshold, nearDuplicate, collapseRows, readSummary, looksLikeSameFile, parseDate, dateOrderOf, looksLikeDate, twoDigitYearPivot, isClosedStatus, hasZone, setStatusWords, parseTable, parseJSONTable } from "../src/engine.js";
 
 const rules = JSON.parse(readFileSync(new URL("../dist/rules.json", import.meta.url)));
 const expected = JSON.parse(readFileSync(new URL("../data/expected.json", import.meta.url)));
@@ -2253,4 +2253,173 @@ test("Excel's sep= line is honoured and is not read as a header", () => {
   }
   // The hint wins even where the header would have voted for a comma.
   assert.deepEqual(parseCSV("sep=;\r\n\"a,x\";b\r\n1;2\r\n").headers, ["a,x", "b"]);
+});
+
+// ------------------------------------------------------------ zones, epochs, clocks
+// An API export says which zone its clock is in, and the offset was ignored: 10:00Z
+// and 10:00+05:30 read as the same moment.
+const isoZ = (v, o) => { const t = parseDate(v, o); return t == null ? null : new Date(t).toISOString(); };
+test("a time zone offset moves the moment, and no offset leaves it as written", () => {
+  assert.equal(isoZ("2026-03-01T10:00:00Z"), "2026-03-01T10:00:00.000Z");
+  assert.equal(isoZ("2026-03-01T10:00:00+05:30"), "2026-03-01T04:30:00.000Z");
+  assert.equal(isoZ("2026-03-01 10:00:00 -0500"), "2026-03-01T15:00:00.000Z");
+  assert.equal(isoZ("2026-03-01T10:00:00.123456+00:00"), "2026-03-01T10:00:00.000Z");
+  assert.equal(isoZ("2026-03-01T10:00:00"), "2026-03-01T10:00:00.000Z");
+  assert.equal(isoZ("01/03/2026 10:00 PM +01:00", "day_first"), "2026-03-01T21:00:00.000Z");
+  // An offset no clock uses is not an offset.
+  assert.equal(isoZ("2026-03-01T10:00:00+25:00"), "2026-03-01T10:00:00.000Z");
+});
+
+test("hasZone tells a value that names its zone from one that does not", () => {
+  for (const v of ["2026-03-01T10:00:00Z", "2026-03-01T10:00:00+05:30", "2026-03-01 10:00 UTC", "1772359200"]) assert.equal(hasZone(v), true, v);
+  for (const v of ["2026-03-01T10:00:00", "2026-03-01", "01/03/2026 10:00", "Mar 1, 2026 10:00 AM", ""]) assert.equal(hasZone(v), false, v);
+});
+
+test("seconds and milliseconds since 1970 are read, within this century only", () => {
+  assert.equal(isoZ("1772359200"), "2026-03-01T10:00:00.000Z");
+  assert.equal(isoZ("1772359200000"), "2026-03-01T10:00:00.000Z");
+  assert.equal(isoZ("17723592"), null, "eight digits is not a moment");
+  assert.equal(isoZ("0000000001"), null, "1970 is an ID, not a support case");
+  assert.equal(isoZ("9999999999"), null, "the year 2286 is an ID too");
+});
+
+test("a column of ten-digit numbers is never guessed to be dates", () => {
+  assert.equal(looksLikeDate("1772359200"), false);
+  const headers = ["case_id", "created_at", "closed_at", "status", "ticket_number"];
+  const records = Array.from({ length: 40 }, (_, i) => ({ case_id: `C${i}`, created_at: "2026-01-05", closed_at: "2026-01-06", status: "Closed", ticket_number: String(1772359200 + i) }));
+  const { map } = mapColumns({ headers, rules, records });
+  for (const [k, h] of Object.entries(map)) if (h === "ticket_number") assert.notEqual(rules.fields[k].shape, "date", `${k} took the ticket numbers`);
+});
+
+test("a time after a named month is kept, not dropped to midnight", () => {
+  assert.equal(isoZ("Mar 1, 2026 10:00 AM"), "2026-03-01T10:00:00.000Z");
+  assert.equal(isoZ("1 March 2026 14:30"), "2026-03-01T14:30:00.000Z");
+  assert.equal(isoZ("March 1, 2026 11:15 PM"), "2026-03-01T23:15:00.000Z");
+  assert.equal(isoZ("March 1, 2026"), "2026-03-01T00:00:00.000Z");
+});
+
+test("the report counts how many values in each date column name a zone", () => {
+  const rows = Array.from({ length: 40 }, (_, i) => ({ case_id: `Z${i}`, created_at: "2026-01-05T09:00:00Z", closed_at: "2026-01-06 09:00", status: "Closed" }));
+  const headers = ["case_id", "created_at", "closed_at", "status"];
+  const r = runAudit({ records: rows, mapping: autoMap(headers, rules), headers, rules });
+  assert.equal(r.load.date_order.created_at.with_zone, 40);
+  assert.equal(r.load.date_order.closed_at.with_zone, 0);
+});
+
+// The audit measures minutes between two files. One in UTC and one in local time and
+// the escalation window is wrong on every row, with nothing on the page to say so.
+test("the audit says when its two files' clocks cannot be compared", () => {
+  const same = audit("history", botFile(BOT_FILES.with_history)).report.resolution_audit;
+  assert.equal(same.clock.comparable, true);
+  assert.equal(same.clock_caution, undefined);
+
+  const b = botFile(BOT_FILES.with_history);
+  const zoned = { ...b, records: b.records.map((r) => ({ ...r, [b.mapping.bot_started_at]: `${r[b.mapping.bot_started_at]} +00:00`, [b.mapping.bot_ended_at]: `${r[b.mapping.bot_ended_at]} +00:00` })) };
+  const mixed = audit("history", zoned).report.resolution_audit;
+  assert.deepEqual([mixed.clock.bot, mixed.clock.cases, mixed.clock.comparable], ["zoned", "unzoned", false]);
+  assert.match(mixed.clock_caution, /time zone/);
+  // +00:00 changes no moment, so the verdicts themselves must not move.
+  assert.deepEqual(mixed.buckets, same.buckets);
+});
+
+// ------------------------------------------------------ closed, in other languages
+// The closed words were English and lived in the engine. A German, French or Romanian
+// export had no closed cases, and every one with a close date read as a contradiction.
+test("a closed status is recognised in the languages the rules list", () => {
+  setStatusWords(rules.status_words);
+  for (const s of ["Gelöst", "Geschlossen", "Erledigt", "Fermé", "Résolu", "Clôturée", "Gesloten", "Opgelost", "Închis", "Rezolvat", "Cerrado", "Resuelto", "Chiuso", "Fechado",
+    "Ticket fermé", "GELÖST", "Fermé - sans réponse"])
+    assert.equal(isClosedStatus(s), true, s);
+  for (const s of ["Nicht gelöst", "Noch nicht gelöst", "Ungelöst", "Non résolu", "Pas encore fermé", "Niet opgelost", "Nerezolvat", "No resuelto", "Não resolvido",
+    "Offen", "En cours", "In behandeling", "Deschis", "Abierto"])
+    assert.equal(isClosedStatus(s), false, s);
+  // The English cases the first fix settled still hold.
+  for (const s of ["Closed - not resolved", "Closed - no response", "auto-closed", "Closed_Won"]) assert.equal(isClosedStatus(s), true, s);
+  for (const s of ["Unresolved", "Incomplete", "Not yet closed", "No longer resolved", "not_done"]) assert.equal(isClosedStatus(s), false, s);
+});
+
+test("a French export's closed cases are not reported as contradictions", () => {
+  const rows = [];
+  for (let i = 0; i < 40; i++) rows.push({ case_id: `F-${i}`, created_at: "2026-01-05", closed_at: "2026-01-07", status: i % 2 ? "Fermé" : "Résolu" });
+  for (let i = 0; i < 40; i++) rows.push({ case_id: `O-${i}`, created_at: "2026-01-05", closed_at: "", status: "En cours" });
+  const headers = ["case_id", "created_at", "closed_at", "status"];
+  const r = runAudit({ records: rows, mapping: autoMap(headers, rules), headers, rules });
+  assert.equal(r.checks.B4.outcome, "pass", r.checks.B4.detail);
+});
+
+test("without the rules' list the engine still reads English", () => {
+  setStatusWords(null);
+  assert.equal(isClosedStatus("Closed"), true);
+  assert.equal(isClosedStatus("Gelöst"), false);
+  setStatusWords(rules.status_words);
+});
+
+// ------------------------------------------------------------------ reading JSON
+// Most AI agent vendors export conversations as JSON from an API. The page took CSV
+// only, so those files could not be opened. Every value below is invented; the shapes
+// follow what vendors document (nested objects, lists of objects, JSON inside a string).
+test("a JSON export reads to the same verdicts as its CSV twin", () => {
+  const csv = load(FILES.snapshot);
+  const want = runAudit({ records: csv.records, mapping: autoMap(csv.headers, rules), headers: csv.headers, rules });
+  for (const text of [JSON.stringify(csv.records), csv.records.map((r) => JSON.stringify(r)).join("\n"), JSON.stringify({ meta: { page: 1 }, data: csv.records })]) {
+    const got = parseTable(text);
+    assert.deepEqual(got.headers, csv.headers);
+    assert.deepEqual(got.records, csv.records);
+    const rep = runAudit({ records: got.records, mapping: autoMap(got.headers, rules), headers: got.headers, rules });
+    for (const id of Object.keys(want.checks)) assert.equal(rep.checks[id].outcome, want.checks[id].outcome, id);
+  }
+});
+
+test("the format and the list that was read are named", () => {
+  assert.equal(parseTable("a,b\n1,2\n").format, "csv");
+  assert.equal(parseTable('[{"a":1}]').format, "json");
+  assert.equal(parseTable('{"a":1}\n{"a":2}\n').format, "jsonl");
+  const wrapped = parseTable(JSON.stringify({ pages: { next: null }, conversations: [{ id: "c1" }, { id: "c2" }], teams: [{ id: "t1" }] }));
+  assert.equal(wrapped.json_path, "conversations", "the longest list of records is the one read");
+  assert.equal(wrapped.records.length, 2);
+});
+
+test("nested fields become columns named by their path", () => {
+  const got = parseJSONTable(JSON.stringify([{
+    id: "conv-1", created_at: 1772359200,
+    ai_agent: { resolution_state: "assumed_resolution", rating: 4, rating_remark: null },
+    contacts: { contacts: [{ id: "contact-9", external_id: "ext-9" }, { id: "contact-10" }] },
+    labels: ["billing", "vip", null],
+    session: JSON.stringify({ satisfactionScore: -1, email: null }),
+    note: "{not json, just text}",
+  }, { id: "conv-2", ai_agent: null }]));
+  const r = got.records[0];
+  assert.equal(r["ai_agent.resolution_state"], "assumed_resolution");
+  assert.equal(r["ai_agent.rating"], "4");
+  assert.equal(r["ai_agent.rating_remark"], "");
+  assert.equal(r["contacts.contacts.count"], "2");
+  assert.equal(r["contacts.contacts.0.id"], "contact-9");
+  assert.equal(r.labels, "billing; vip");
+  assert.equal(r["session.satisfactionScore"], "-1", "JSON carried inside a string is opened");
+  assert.equal(r["session.email"], "");
+  assert.equal(r.note, "{not json, just text}", "text that merely starts with a brace is left alone");
+  // A record that lacks a field still has the column, empty.
+  assert.equal(got.records[1]["ai_agent.resolution_state"], "");
+  assert.deepEqual(Object.keys(got.records[1]), got.headers);
+  assert.equal(parseDate(r.created_at), Date.UTC(2026, 2, 1, 10));
+});
+
+test("flattened names still map to the fields they describe", () => {
+  const rows = Array.from({ length: 40 }, (_, i) => ({ conversation: { id: `B${i}`, started_at: "2026-01-05T09:00:00Z", ended_at: "2026-01-05T09:05:00Z" }, intent: i % 2 ? "Login" : "Billing", account: { id: `A${i}` } }));
+  const t = parseTable(JSON.stringify(rows));
+  const { map } = mapColumns({ headers: t.headers, rules, scope: "bot", records: t.records });
+  assert.equal(map.bot_conversation_id, "conversation.id");
+  assert.equal(map.bot_started_at, "conversation.started_at");
+  assert.equal(map.bot_ended_at, "conversation.ended_at");
+  assert.equal(map.bot_intent, "intent");
+  assert.equal(map.account_id, "account.id");
+});
+
+test("JSON that cannot be read says so and returns nothing to judge", () => {
+  const bad = parseTable('[{"a": 1}, {"a": ');
+  assert.match(bad.error, /could not be read/);
+  assert.deepEqual([bad.headers, bad.records], [[], []]);
+  // A lone object is one record, and an empty list is an empty table, not an error.
+  assert.equal(parseTable('{"a": 1, "b": {"c": 2}}').records.length, 1);
+  assert.deepEqual(parseTable("[]").records, []);
 });

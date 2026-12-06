@@ -56,6 +56,96 @@ export function parseCSV(text) {
   return { headers, records, delimiter };
 }
 
+// ---------- JSON ----------
+// Most AI agent vendors hand their conversations over as JSON from an API, not as a
+// spreadsheet: a list of records, each with its fields nested inside one another. The
+// page took CSV only, so those exports could not be opened at all. This turns one
+// into the same {headers, records} table a CSV gives, and nothing downstream knows
+// the difference.
+//
+//   nested object   -> one column per leaf, named by its path: ai_agent.resolution_state
+//   list of values  -> one cell, joined with "; "
+//   list of objects -> <path>.count, plus the first one's fields as <path>.0.<field>.
+//                      A conversation usually has one customer, and the first is the
+//                      one a join needs; the count says when there were more.
+//   text holding JSON -> opened and flattened like any other object. One vendor ships
+//                      its session data, satisfaction score included, as a string.
+//
+// A file of one JSON object per line (JSONL) reads the same way. Where the list sits
+// inside a wrapper ({"data": [...]}) the longest list of objects is taken and named in
+// `json_path`, so the reader can see which one was read.
+const JSON_MAX_DEPTH = 6;
+function flattenInto(out, value, path, depth) {
+  if (value === null || value === undefined) { if (path) out[path] = ""; return; }
+  if (Array.isArray(value)) {
+    if (value.every((v) => v === null || typeof v !== "object")) { out[path] = value.filter((v) => v != null).join("; "); return; }
+    out[`${path}.count`] = String(value.length);
+    const first = value.find((v) => v && typeof v === "object");
+    if (first && depth < JSON_MAX_DEPTH) flattenInto(out, first, `${path}.0`, depth + 1);
+    return;
+  }
+  if (typeof value === "object") {
+    if (depth >= JSON_MAX_DEPTH) { out[path] = ""; return; }
+    for (const [k, v] of Object.entries(value)) flattenInto(out, v, path ? `${path}.${k}` : k, depth + 1);
+    return;
+  }
+  if (typeof value === "string") {
+    const t = value.trim();
+    if (t.length > 1 && t[0] === "{" && t[t.length - 1] === "}" && depth < JSON_MAX_DEPTH) {
+      try { const inner = JSON.parse(t); if (inner && typeof inner === "object" && !Array.isArray(inner)) { flattenInto(out, inner, path, depth + 1); return; } } catch { /* ordinary text that happens to start with a brace */ }
+    }
+    out[path] = value;
+    return;
+  }
+  out[path] = String(value);
+}
+
+// The list of records inside whatever was parsed, and where it was found.
+function recordsIn(value) {
+  if (Array.isArray(value)) return { rows: value, path: null };
+  if (!value || typeof value !== "object") return { rows: [], path: null };
+  let best = null;
+  const walk = (obj, path, depth) => {
+    for (const [k, v] of Object.entries(obj)) {
+      const here = path ? `${path}.${k}` : k;
+      if (Array.isArray(v) && v.some((x) => x && typeof x === "object" && !Array.isArray(x))) {
+        if (!best || v.length > best.rows.length) best = { rows: v, path: here };
+      } else if (v && typeof v === "object" && !Array.isArray(v) && depth < 2) walk(v, here, depth + 1);
+    }
+  };
+  walk(value, "", 0);
+  return best || { rows: [value], path: null };   // a single record on its own
+}
+
+export function parseJSONTable(text) {
+  const src = String(text ?? "").replace(/^\ufeff/, "").trim();
+  let value, format = "json";
+  try { value = JSON.parse(src); }
+  catch (whole) {
+    // Not one document. One object per line is the other shape these exports take.
+    const lines = src.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    try { value = lines.map((l) => JSON.parse(l)); format = "jsonl"; }
+    catch { return { headers: [], records: [], format: "json", error: `This looks like JSON but could not be read: ${whole.message}` }; }
+  }
+  const { rows, path } = recordsIn(value);
+  const flat = rows.filter((r) => r && typeof r === "object" && !Array.isArray(r)).map((r) => { const o = {}; flattenInto(o, r, "", 0); return o; });
+  const headers = [];
+  const seen = new Set();
+  for (const r of flat) for (const k of Object.keys(r)) if (!seen.has(k)) { seen.add(k); headers.push(k); }
+  // Every record carries every column, as a CSV row would: a field one record lacks is
+  // an empty cell, not a missing key the checks would have to guard against.
+  const records = flat.map((r) => Object.fromEntries(headers.map((h) => [h, r[h] ?? ""])));
+  return { headers, records, format, ...(path ? { json_path: path } : {}) };
+}
+
+// One door for an uploaded file, whatever it is. JSON is told by its first character;
+// anything else is a delimited file.
+export function parseTable(text) {
+  const first = String(text ?? "").replace(/^\ufeff/, "").trimStart()[0];
+  if (first === "[" || first === "{") return parseJSONTable(text);
+  return { ...parseCSV(text), format: "csv" };
+}
+
 // ---------- column mapping ----------
 // Real exports don't use our names. Matching is three steps: normalise a header into
 // a small set of plausible forms, score every field/header pair, then assign the best
@@ -388,7 +478,24 @@ const utc = (y, mo, d, h = 0, mi = 0, se = 0) => {
 // The clock part, shared by both date patterns: hours, minutes, optional seconds, and
 // an optional AM or PM. Without the meridiem "2:05 PM" was read as 02:05, and "12:05 AM"
 // as 12:05 -- midnight reported as midday, twelve hours out, on every row.
-const TIME = "(?:[ T,]\\s*(\\d{1,2}):(\\d{2})(?::(\\d{2}))?\\s*([AaPp][Mm])?)?";
+//
+// Then the zone. An export out of an API usually says which zone its clock is in --
+// "Z", "+00:00", "-0500" -- and the offset was ignored, so 10:00+05:30 and 10:00Z read
+// as the same moment. Against a file written in local time, every gap between the two
+// was out by the difference, and a 60-minute window stops meaning anything. Fractions
+// of a second are allowed and dropped. Five groups: hour, minute, second, AM/PM, zone.
+const TIME = "(?:[ T,]\\s*(\\d{1,2}):(\\d{2})(?::(\\d{2})(?:[.,]\\d+)?)?\\s*([AaPp][Mm])?\\s*(Z|UTC|GMT|[+-]\\d{2}(?::?\\d{2})?)?(?![\\d:]))?";
+// A zone as milliseconds east of UTC, or null when the value names none. Null and
+// zero are different answers: one is "written in UTC", the other "didn't say".
+function zoneOffsetMs(z) {
+  if (!z) return null;
+  if (/^(z|utc|gmt)$/i.test(z)) return 0;
+  const m = z.match(/^([+-])(\d{2}):?(\d{2})?$/);
+  if (!m || +m[2] > 14 || +(m[3] || 0) > 59) return null;
+  return (m[1] === "-" ? -1 : 1) * (+m[2] * 60 + +(m[3] || 0)) * MINUTE_MS;
+}
+const MINUTE_MS = 60000;
+const shift = (t, z) => { if (t == null) return null; const off = zoneOffsetMs(z); return off == null ? t : t - off; };
 const ISO_FORM = new RegExp("^(\\d{4})-(\\d{1,2})-(\\d{1,2})" + TIME);
 // The year may be two digits: "25/03/26" is a real export's idea of a date. Which
 // century it means is a convention, not a fact, so the convention is declared in
@@ -418,12 +525,35 @@ const fullYear = (raw) => {
   if (String(raw).length === 4) return y;
   return y < yearPivot ? 2000 + y : 1900 + y;
 };
+// Each takes the same clock part as the numeric forms. It took none, so "Mar 1, 2026
+// 10:00 AM" was read as midnight and every duration lost its hours.
 const NAMED_FORMS = [
   // 12 March 2026
-  { re: /^(\d{1,2}) ([A-Za-z]{3,})\.? (\d{4})/, pick: (m) => [m[3], m[2], m[1]] },
+  { re: new RegExp("^(\\d{1,2}) ([A-Za-z]{3,})\\.? (\\d{4})" + TIME), pick: (m) => [m[3], m[2], m[1]] },
   // March 12, 2026
-  { re: /^([A-Za-z]{3,})\.? (\d{1,2}),? (\d{4})/, pick: (m) => [m[3], m[1], m[2]] },
+  { re: new RegExp("^([A-Za-z]{3,})\\.? (\\d{1,2}),? (\\d{4})" + TIME), pick: (m) => [m[3], m[1], m[2]] },
 ];
+// Seconds or milliseconds since 1970, which is how several APIs write a time. Only
+// between 2000 and 2100: a ten-digit number outside that is an ID, not a moment. Read
+// only from a column already mapped as a date -- looksLikeDate() below deliberately
+// does not accept these, or a column of ten-digit ticket numbers would be guessed as one.
+const EPOCH_MIN = Date.UTC(2000, 0, 1), EPOCH_MAX = Date.UTC(2100, 0, 1);
+function epochMs(s) {
+  if (!/^\d{10}(\d{3})?$/.test(s)) return null;
+  const t = s.length === 10 ? +s * 1000 : +s;
+  return t >= EPOCH_MIN && t < EPOCH_MAX ? t : null;
+}
+// Does this value say which zone its clock is in? Counted per column and reported, so
+// a file that mixes zoned and unzoned times says so instead of quietly comparing them.
+export function hasZone(v) {
+  const s = String(v ?? "").trim();
+  if (epochMs(s) != null) return true;                       // an epoch is UTC by definition
+  let m = s.match(ISO_FORM);
+  if (m) return zoneOffsetMs(m[8]) != null;
+  for (const f of NAMED_FORMS) { m = s.match(f.re); if (m) return zoneOffsetMs(m[8]) != null; }
+  m = s.match(NUM_FORM);
+  return !!m && zoneOffsetMs(m[9]) != null;
+}
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const monthByName = (w) => MONTHS.indexOf(String(w).slice(0, 3).toLowerCase()) + 1;
 
@@ -433,17 +563,20 @@ export function parseDate(v, order = null) {
   if (v == null) return null;
   const s = String(v).trim();
   if (!s) return null;
+  const epoch = epochMs(s);
+  if (epoch != null) return epoch;
   let m = s.match(ISO_FORM);
   if (m) {
     const h = hour24(+(m[4] || 0), m[7]);
-    return h == null ? null : utc(+m[1], +m[2], +m[3], h, +(m[5] || 0), +(m[6] || 0));
+    return h == null ? null : shift(utc(+m[1], +m[2], +m[3], h, +(m[5] || 0), +(m[6] || 0)), m[8]);
   }
   for (const f of NAMED_FORMS) {
     m = s.match(f.re);
     if (!m) continue;
     const [y, mon, d] = f.pick(m);
     const mo = monthByName(mon);
-    return mo ? utc(+y, mo, +d) : null;
+    const h = hour24(+(m[4] || 0), m[7]);
+    return mo && h != null ? shift(utc(+y, mo, +d, h, +(m[5] || 0), +(m[6] || 0)), m[8]) : null;
   }
   m = s.match(NUM_FORM);
   if (m) {
@@ -451,7 +584,7 @@ export function parseDate(v, order = null) {
     const a = +m[1], b = +m[3];
     const [d, mo] = order === "day_first" ? [a, b] : [b, a];
     const h = hour24(+(m[5] || 0), m[8]);
-    return h == null ? null : utc(fullYear(m[4]), mo, d, h, +(m[6] || 0), +(m[7] || 0));
+    return h == null ? null : shift(utc(fullYear(m[4]), mo, d, h, +(m[6] || 0), +(m[7] || 0)), m[9]);
   }
   return null;
 }
@@ -525,18 +658,36 @@ const plural = (k, one, many = `${one}s`) => `${k.toLocaleString()} ${k === 1 ? 
 const truthy = (v) => /^(y|yes|true|1|t)$/i.test(String(v).trim());
 // Whole words only. Matching the letters anywhere read "Unresolved", "Unsolved" and
 // "Incomplete" as closed, so an open case with no close date was reported as a
-// contradiction between its status and its dates. "Not resolved" and "not yet closed"
-// are open too. Underscores and hyphens count as spaces, so "auto-closed" and
-// "closed_won" still read as closed.
+// contradiction between its status and its dates.
 //
-// A negated phrase is taken out before the test rather than vetoing the whole status:
-// "Closed - not resolved" is a closed case with an unhappy ending, and a veto read it
-// as open.
-const CLOSED_WORD = /\b(solved|closed|resolved|done|completed?)\b/;
-const NEGATED_CLOSED = /\b(not|never|no longer)\s+(yet\s+)?(solved|closed|resolved|done|completed?)\b/g;
+// The words come from rules.status_words. They were English and lived here, so a
+// German, French or Romanian export had no closed cases at all. The status is split
+// on anything that is not a letter or a digit -- not on \b, which only knows ASCII and
+// breaks "gelöst" in two -- and each word looked up.
+//
+// A negation directly before a closed word, or with one filler between ("not yet
+// closed", "noch nicht gelöst"), cancels that word and nothing else: "Closed - not
+// resolved" is a closed case with an unhappy ending, and "Closed - no response" has
+// no closed word after its "no" at all.
+const DEFAULT_STATUS_WORDS = { closed: ["solved", "closed", "resolved", "done", "complete", "completed"],
+  negations: ["not", "never", "no"], fillers: ["yet", "longer"] };
+let statusWords = null;
+export function setStatusWords(sw) {
+  const src = sw && Array.isArray(sw.closed) && sw.closed.length ? sw : DEFAULT_STATUS_WORDS;
+  statusWords = { closed: new Set(src.closed), negations: new Set(src.negations || []), fillers: new Set(src.fillers || []) };
+}
+setStatusWords(null);
 export const isClosedStatus = (s) => {
-  const t = String(s ?? "").toLowerCase().replace(/[_\-\/]+/g, " ").replace(NEGATED_CLOSED, " ");
-  return CLOSED_WORD.test(t);
+  const words = String(s ?? "").toLowerCase().normalize("NFC").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const W = statusWords;
+  for (let i = 0; i < words.length; i++) {
+    if (!W.closed.has(words[i])) continue;
+    const negated = W.negations.has(words[i - 1]) || (W.fillers.has(words[i - 1]) && W.negations.has(words[i - 2]))
+      // "nicht" follows its filler in German ("noch nicht"), precedes it in English ("not yet").
+      || (W.negations.has(words[i - 1]) && W.fillers.has(words[i - 2]));
+    if (!negated) return true;
+  }
+  return false;
 };
 
 export function evalThreshold(value, t) {
@@ -594,6 +745,8 @@ export const dateFieldsOf = (rules, scope = "case") => Object.keys(rules.fields)
 export function dateOrders({ records, map, rules, scope = "case", chosen = {} }) {
   const D = rules.date_order || {};
   setTwoDigitYearPivot(D.two_digit_year_pivot);
+  // Set here for the same reason: this runs before any case is derived, on every path.
+  setStatusWords(rules.status_words);
   const minReadable = D.min_readable_share ?? 0;
   const fields = dateFieldsOf(rules, scope).filter((k) => map[k]);
   const out = {};
@@ -633,7 +786,10 @@ export function dateOrders({ records, map, rules, scope = "case", chosen = {} })
     const readable = vals.filter((v) => parseDate(v, o.order) != null).length;
     const share = readable / vals.length;
     const twoDigit = vals.filter((v) => { const m = v.match(NUM_FORM); return m && String(m[4]).length === 2; }).length;
-    out[k] = { ...o, values: vals.length, readable, readable_share: share,
+    // How many say which zone they are in. Reported, because a column that does and a
+    // column that doesn't can't be compared to the minute, and nothing else would say so.
+    const zoned = vals.filter(hasZone).length;
+    out[k] = { ...o, values: vals.length, readable, readable_share: share, with_zone: zoned,
       ...(twoDigit ? { two_digit_years: twoDigit } : {}) };
     if (share < minReadable) out[k] = { ...out[k], basis: "unreadable" };
   }
@@ -1420,6 +1576,16 @@ export function runAudit({ records, mapping, headers = null, history = null, bot
     ? dateOrders({ records: botRows, map: bot.mapping, rules, scope: "bot", chosen: date_order })
     : {};
   const resolution_audit = resolutionAudit({ bot, botRows, U, byIdKey: has("case_id"), rules, basis: b11Basis, real, orders: botOrders });
+  // Do the two files' clocks agree on whether they name a zone? All, some or none of a
+  // column's values: "some" is its own answer, because a half-zoned column is already
+  // not comparable with itself.
+  const zoneOf = (o) => (!o || !o.values ? null : o.with_zone === o.values ? "zoned" : o.with_zone ? "mixed" : "unzoned");
+  if (resolution_audit.available) {
+    const clock = { bot: zoneOf(botOrders.bot_ended_at), cases: zoneOf(orders.created_at) };
+    clock.comparable = clock.bot == null || clock.cases == null ? null : clock.bot === clock.cases && clock.bot !== "mixed";
+    resolution_audit.clock = clock;
+    if (clock.comparable === false) resolution_audit.clock_caution = (rules.resolution_audit || {}).clock_caution || null;
+  }
 
   // ---------- uses ----------
   // A use may need a file beyond the case export. It still reports its verdict
