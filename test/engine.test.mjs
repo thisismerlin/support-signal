@@ -2145,3 +2145,25 @@ test("a CSAT average below the evidence floor is withheld, with the count", () =
   for (const c of cells) assert.match(c, /too few responses to average \(\d+\)|no responses/, c);
   for (const c of cells) assert.doesNotMatch(c, /\d\.\d\d/, `an average was printed: ${c}`);
 });
+
+// ------------------------------------------- what the churn chart may be read as saying
+// A flag that survived the controls was tagged "holds" under a heading about churn
+// drivers. The export has no date for when an account left, and a dozen flags are
+// tested with no allowance for there being a dozen, so "still associated" is as far as
+// it goes, and the report says why.
+test("the driver test says it shows association, and how many flags it tested", () => {
+  const d = audit("history").report.drivers;
+  assert.equal(d.tested, d.results.length);
+  assert.equal(d.survives_label, "still associated");
+  assert.match(d.disclaimer, /associations, not causes/i);
+  assert.match(d.disclaimer, new RegExp(`with ${d.results.length} flags`));
+  assert.doesNotMatch(d.disclaimer, /\{tested\}/, "the placeholder was printed raw");
+});
+
+test("the page never tags a surviving flag as one that holds or causes", () => {
+  const app = readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
+  assert.doesNotMatch(app, /holds: "holds"/);
+  assert.doesNotMatch(app, /hold up<\/strong>/);
+  assert.match(app, /still associated with churn/);
+  assert.match(app, /d\.disclaimer/);
+});

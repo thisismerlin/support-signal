@@ -1764,7 +1764,7 @@ function groupShare(arr, keyFn, hitFn) {
 }
 
 // ---------- drivers: why most aren't ----------
-export function computeDrivers({ U, has, real, cautions = [] }) {
+export function computeDrivers({ U, has, real, rules = {}, cautions = [] }) {
   if (!has("account_id") || !has("churned")) return { available: false, reason: "Needs an account column and an account outcome (churned) column." };
   const stratKey = has("segment") ? "segment" : has("account_size") ? "account_size" : null;
   const acc = new Map();
@@ -1807,7 +1807,13 @@ export function computeDrivers({ U, has, real, cautions = [] }) {
       ...(heard.length ? { cautions: heard } : {}) };
   });
   const churnRate = A.filter((a) => a.churned).length / A.length;
-  return { available: true, accounts: A.length, churn_rate: churnRate, controls: [stratKey ? (stratKey === "segment" ? "product" : "account size") : null, "case volume band"].filter(Boolean), results };
+  // What surviving the controls may be called, and the line that goes under the chart.
+  // Both come from the rules, so the wording has one home; the count is filled in here
+  // because only this function knows how many flags this export allowed it to test.
+  const D = rules.drivers || {};
+  return { available: true, accounts: A.length, churn_rate: churnRate, controls: [stratKey ? (stratKey === "segment" ? "product" : "account size") : null, "case volume band"].filter(Boolean), results,
+    tested: results.length, survives_label: D.survives_label || "still associated",
+    disclaimer: D.disclaimer ? D.disclaimer.replace("{tested}", String(results.length)) : null };
 }
 function orWoolf({ a, b, c, d }) {
   if ([a, b, c, d].some((x) => x === 0)) { a += 0.5; b += 0.5; c += 0.5; d += 0.5; }

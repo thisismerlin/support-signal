@@ -712,6 +712,22 @@ resolution_audit:
     follow-up case appeared in the window: the customer may have given up, gone
     elsewhere, or left. Never report it as a resolution rate.
 
+# What the churn driver test may and may not be read as saying. Printed under the
+# chart, because the chart on its own invites the stronger reading.
+#
+# A flag that survives the controls was reported as one that "holds", under a heading
+# about churn drivers. Two things stop that being a cause. The export carries no date
+# for when an account decided to leave, so a case raised after the decision counts the
+# same as one raised before it. And a dozen flags are each tested at 95% confidence
+# with no allowance for there being a dozen. {tested} is substituted by the engine.
+drivers:
+  survives_label: still associated
+  disclaimer: >-
+    These are associations, not causes. The export has no date for when an account
+    decided to leave, so cases raised after that decision are counted too: a billing
+    or cancellation case is often what leaving looks like, not why it happened. And
+    with {tested} flags each tested at 95% confidence, one can clear the bar by chance.
+
 # Where the vendor column names in `fields` synonyms came from. Each name was read
 # from the page named here, not recalled. A vendor missing from this list is a vendor
 # whose names we could not read: better an honest gap than a plausible invention.

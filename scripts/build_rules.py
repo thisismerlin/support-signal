@@ -191,6 +191,12 @@ if ai6:
     for key in ("min_history_cases", "min_monthly_email_chat"):
         if not isinstance((ai6.get("params") or {}).get(key), int):
             errs.append(f"check AI6 has no integer params.{key}")
+# The churn chart must never ship without the line saying what it cannot show.
+dr = r.get("drivers") or {}
+if "{tested}" not in str(dr.get("disclaimer", "")):
+    errs.append("drivers.disclaimer is missing, or does not say how many flags were tested")
+if not str(dr.get("survives_label", "")).strip():
+    errs.append("drivers.survives_label is missing")
 # One version number, kept in rules.yaml. package.json has to carry a version of its
 # own because npm insists, so it is checked against this one here rather than trusted
 # to be bumped by hand alongside it, which is how the two came to disagree.

@@ -139,11 +139,11 @@
       const dot = g.querySelector(".dot");
       dot.style.transform = `translate(${X(v.or)}px, ${dot.dataset.y}px)`;
       g.querySelector(".wh").style.transform = `translateX(${X(v.lo)}px) scaleX(${Math.max(1, X(v.hi) - X(v.lo))})`;
-      g.querySelector(".dtag").textContent = on ? { holds: "holds", falls_away: "falls away", reverses: "looks protective, likely chance", too_few: "too few" }[x.verdict] : `${x.raw.or.toFixed(1)}×`;
+      g.querySelector(".dtag").textContent = on ? { holds: d.survives_label, falls_away: "falls away", reverses: "looks protective, likely chance", too_few: "too few" }[x.verdict] : `${x.raw.or.toFixed(1)}×`;
     });
     const held = d.results.filter((x) => x.holds).length;
     box.querySelector(".drivers-caption").innerHTML = on
-      ? `<strong>${held} of ${d.results.length} hold up</strong> once ${esc(d.controls.join(" and "))} are controlled. The rest were riding on which product the account uses and how many cases it raises. Test this many flags and the odd one will look protective by chance.`
+      ? `<strong>${held} of ${d.results.length} ${held === 1 ? "is" : "are"} still associated with churn</strong> once ${esc(d.controls.join(" and "))} are controlled. The rest were riding on which product the account uses and how many cases it raises.${d.disclaimer ? ` ${esc(d.disclaimer)}` : ""}`
       : `<strong>${d.results.filter((x) => x.raw.lo > 1).length} of ${d.results.length} look like churn drivers</strong> on the raw numbers. ${d.accounts.toLocaleString()} accounts, ${(d.churn_rate * 100).toFixed(0)}% churned. Lines show the 95% confidence range.`;
     $("#drivers-toggle").textContent = on ? "Show the raw numbers" : `Control for ${d.controls.join(" and ")}`;
     $("#drivers-toggle").setAttribute("aria-pressed", String(on));
