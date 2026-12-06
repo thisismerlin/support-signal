@@ -496,7 +496,17 @@ const pctFloor = (x, d = 1) => {
 // "1 row" / "2 rows". Detail lines are read by people, and "1 rows" reads as a bug.
 const plural = (k, one, many = `${one}s`) => `${k.toLocaleString()} ${k === 1 ? one : many}`;
 const truthy = (v) => /^(y|yes|true|1|t)$/i.test(String(v).trim());
-const isClosedStatus = (s) => /solved|closed|resolved|done|complete/i.test(s);
+// Whole words only. Matching the letters anywhere read "Unresolved", "Unsolved" and
+// "Incomplete" as closed, so an open case with no close date was reported as a
+// contradiction between its status and its dates. "Not resolved" and "not yet closed"
+// are open too. Underscores and hyphens count as spaces, so "auto-closed" and
+// "closed_won" still read as closed.
+const CLOSED_WORD = /\b(solved|closed|resolved|done|completed?)\b/;
+const NEGATED_CLOSED = /\b(not|never|no longer)\s+(yet\s+)?(solved|closed|resolved|done|completed?)\b/;
+export const isClosedStatus = (s) => {
+  const t = String(s ?? "").toLowerCase().replace(/[_\-\/]+/g, " ");
+  return CLOSED_WORD.test(t) && !NEGATED_CLOSED.test(t);
+};
 
 export function evalThreshold(value, t) {
   if (value == null || Number.isNaN(value)) return "needs_human";

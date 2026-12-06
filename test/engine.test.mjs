@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { parseCSV, autoMap, mapColumns, headerVariants, runAudit, evalThreshold, nearDuplicate, collapseRows, readSummary, looksLikeSameFile, parseDate, dateOrderOf, looksLikeDate, twoDigitYearPivot } from "../src/engine.js";
+import { parseCSV, autoMap, mapColumns, headerVariants, runAudit, evalThreshold, nearDuplicate, collapseRows, readSummary, looksLikeSameFile, parseDate, dateOrderOf, looksLikeDate, twoDigitYearPivot, isClosedStatus } from "../src/engine.js";
 
 const rules = JSON.parse(readFileSync(new URL("../dist/rules.json", import.meta.url)));
 const expected = JSON.parse(readFileSync(new URL("../data/expected.json", import.meta.url)));
@@ -2077,5 +2077,25 @@ test("a US export with a 12-hour clock reads end to end", () => {
   assert.equal(o.readable, o.values, "every value read, 12-hour clock and all");
   assert.notEqual(r.checks.B4.outcome, "ambiguous_dates");
   // Same day, 9:15 to 16:45, so nothing is closed before it was created.
+  assert.equal(r.checks.B4.outcome, "pass", r.checks.B4.detail);
+});
+
+// ------------------------------------------------------- which statuses mean closed
+// The pattern matched its letters anywhere in the word, so "Unresolved" and
+// "Incomplete" read as closed. Forty open cases with no close date came back as forty
+// contradictions between status and dates, and B4 went red on a clean file.
+test("a status is closed on a whole word, never on a fragment of one", () => {
+  for (const s of ["Closed", "Solved", "Resolved", "Done", "Complete", "Completed", "auto-closed", "Closed_Won", "Resolved - awaiting survey"])
+    assert.equal(isClosedStatus(s), true, s);
+  for (const s of ["Unresolved", "Unsolved", "Incomplete", "Not resolved", "Not yet closed", "not_done", "Open", "Pending", "On hold", "Reopened", ""])
+    assert.equal(isClosedStatus(s), false, s);
+});
+
+test("open cases whose status contains the letters of a closed one are not contradictions", () => {
+  const rows = [];
+  for (let i = 0; i < 40; i++) rows.push({ case_id: `U-${i}`, created_at: "2026-01-05", closed_at: "", status: i % 2 ? "Unresolved" : "Incomplete" });
+  for (let i = 0; i < 40; i++) rows.push({ case_id: `R-${i}`, created_at: "2026-01-05", closed_at: "2026-01-07", status: "Resolved" });
+  const headers = ["case_id", "created_at", "closed_at", "status"];
+  const r = runAudit({ records: rows, mapping: autoMap(headers, rules), headers, rules });
   assert.equal(r.checks.B4.outcome, "pass", r.checks.B4.detail);
 });
