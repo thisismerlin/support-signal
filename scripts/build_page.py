@@ -13,7 +13,9 @@ engine = re.sub(r"^export\s+", "", engine, flags=re.M)  # classic script: drop E
 app = (root / "src/app.js").read_text()
 rules = (root / "dist/rules.json").read_text()
 cases = (root / "data/larkspur_with_history.csv").read_text()
-history = (root / "data/larkspur_history_log.csv").read_text()
+# The status log is the original log plus a full status trail, so the demo can
+# show time in each status; every other check reads it exactly as the original.
+history = (root / "data/larkspur_history_log_status.csv").read_text()
 # One bot export per case export, so the existing source switch drives both.
 bot_snapshot = (root / "data/larkspur_bot_snapshot.csv").read_text()
 bot_history = (root / "data/larkspur_bot_with_history.csv").read_text()

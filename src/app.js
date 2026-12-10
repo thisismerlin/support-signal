@@ -19,7 +19,7 @@
   const DEMO_BOT = { "demo-snapshot": "demo-bot-snapshot", "demo-history": "demo-bot-history" };
 
   const state = { source: "demo-snapshot", report: null, upload: null, uploadHistory: null, uploadBot: null,
-    mapping: null, confidence: {}, refused: {}, dateOrder: {}, driversOn: false,
+    mapping: null, confidence: {}, refused: {}, dateOrder: {}, statusMeaning: {}, driversOn: false,
     required: new Set(Object.entries(RULES.fields).filter(([, f]) => f.required).map(([k]) => k)) };
 
   function runDemo(kind) {
@@ -27,7 +27,12 @@
     const mapping = autoMap(headers, RULES);
     // headers is passed so row identity is judged on the columns actually in play.
     return runAudit({ records: demoParsed.records, mapping, headers, history: kind === "demo-history" ? demoHistory : null,
-      bot: demoBot(DEMO_BOT[kind]), rules: RULES, source: kind });
+      bot: demoBot(DEMO_BOT[kind]), rules: RULES, source: kind, status_meaning: state.statusMeaning });
+  }
+  function auditUpload() {
+    return runAudit({ records: state.upload.records, mapping: state.mapping, headers: state.upload.headers,
+      history: state.uploadHistory, bot: state.uploadBot, rules: RULES, source: "upload",
+      date_order: state.dateOrder, status_meaning: state.statusMeaning });
   }
 
   // ---------- render ----------
@@ -45,12 +50,51 @@
     const notable = L.shape === "one_row_per_comment" || L.duplicate_rows || L.no_id_rows
       || L.conflicts.length || L.derived.length;
     $("#load-note").innerHTML = notable ? loadBlock(L) : "";
-    renderUses(r); renderFix(r); renderAudit(r); renderSignals(r); renderDrivers(r); renderChecks(r); renderVendor(r);
+    renderUses(r); renderFix(r); renderStatusMeaning(r); renderAudit(r); renderSignals(r); renderDrivers(r); renderChecks(r); renderVendor(r);
     // The build goes next to the versions: a pasted report has to be traceable to the
     // commit that produced it, and "unstamped" is the honest answer for a page opened
     // straight out of a clone rather than served from a deploy.
     $("#stamp").textContent = `Version ${r.meta.version} (${r.meta.rules_status}), build ${r.meta.build}`
       + `, run ${new Date(r.meta.generated).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}`;
+  }
+
+  // The reader decides what each status means; T3 waits until every status has one.
+  // Nothing is preselected: a select already showing a suggestion would look decided
+  // when nobody had decided anything. One button takes every suggestion at once.
+  function renderStatusMeaning(r) {
+    const labels = r.status_labels || [];
+    $("#status-section").hidden = !labels.length;
+    if (!labels.length) { $("#status-meaning").innerHTML = ""; return; }
+    const groups = RULES.status_meanings.groups;
+    const name = (g) => (groups.find((x) => x.id === g) || {}).label || "";
+    const open = labels.filter((l) => l.suggested && !state.statusMeaning[l.label]).length;
+    const rows = labels.map((l, i) => {
+      const cur = state.statusMeaning[l.label] || "";
+      const opts = `<option value=""${cur ? "" : " selected"}>Not decided</option>`
+        + groups.map((g) => `<option value="${esc(g.id)}"${g.id === cur ? " selected" : ""}>${esc(g.label)}</option>`).join("");
+      const hint = l.suggested ? `Suggested: ${esc(name(l.suggested))}` : "No suggestion";
+      // Two columns, the suggestion under the status: a third column ran off a phone screen.
+      return `<tr class="${cur ? "map-ok" : "map-guess"}"><td>${esc(l.label)} <span class="map-means">(${l.cases.toLocaleString()} cases)</span>
+        <span class="map-unlocks">${hint}.</span></td>
+        <td><select data-status="${i}" aria-label="Meaning of ${esc(l.label)}">${opts}</select></td></tr>`;
+    }).join("");
+    $("#status-meaning").innerHTML = `${open ? `<p class="status-actions"><button type="button" id="status-suggest">Use the ${open} suggestion${open > 1 ? "s" : ""}</button>
+      <span class="status-suggest">Then check each one, and decide the rest yourself.</span></p>` : ""}
+      <div class="tbl"><table class="map"><thead><tr><th>Status</th><th>Means</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    const rerun = () => {
+      state.report = state.source === "upload" ? auditUpload() : runDemo(state.source);
+      render();
+    };
+    $("#status-meaning").querySelectorAll("select[data-status]").forEach((s) => s.addEventListener("change", () => {
+      const l = labels[+s.dataset.status].label;
+      if (s.value) state.statusMeaning[l] = s.value; else delete state.statusMeaning[l];
+      rerun();
+    }));
+    const btn = $("#status-suggest");
+    if (btn) btn.addEventListener("click", () => {
+      for (const l of labels) if (l.suggested && !state.statusMeaning[l.label]) state.statusMeaning[l.label] = l.suggested;
+      rerun();
+    });
   }
 
   function renderUses(r) {
@@ -332,6 +376,7 @@
   async function onHistory() {
     const text = await readFile($("#file-history"));
     state.uploadHistory = text ? parseCSV(text).records : null;
+    state.statusMeaning = {};
     $("#history-status").textContent = state.uploadHistory ? `${state.uploadHistory.length.toLocaleString()} change records read.` : "";
   }
   // Mapped in bot scope, so bot synonyms are never offered a case file's columns.
@@ -472,9 +517,7 @@
   }
   function runUpload() {
     try {
-      state.report = runAudit({ records: state.upload.records, mapping: state.mapping, headers: state.upload.headers,
-        history: state.uploadHistory, bot: state.uploadBot, rules: RULES, source: "upload",
-        date_order: state.dateOrder });
+      state.report = auditUpload();
       state.driversOn = false; render();
       $("#summary").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     } catch (e) { $("#upload-status").textContent = `Couldn't run the checks: ${e.message}. Check that the required columns are mapped.`; }
