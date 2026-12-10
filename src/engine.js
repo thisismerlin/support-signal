@@ -1132,7 +1132,14 @@ export function runAudit({ records, mapping, headers = null, history = null, bot
   const c3Dates = dateHold("C3");
   if (c3Dates) set("C3", c3Dates.outcome, null, c3Dates.display, c3Dates.detail, c3Dates.extra);
   else if (!hist) set("C3", "not_in_export", null, "No history", "No change log to measure.");
-  else {
+  // A change log whose dates can't be read one way has no earliest change. Formatting
+  // that as a date threw, and the throw took the whole report down with it, not just C3.
+  else if (!Number.isFinite(hist.earliest)) {
+    const unclear = hist.order.basis === "ambiguous" || hist.order.basis === "mixed";
+    set("C3", unclear ? "ambiguous_dates" : "needs_human", null, unclear ? "Date order unclear" : "Dates unreadable",
+      unclear ? "The change log's dates could be read day-first or month-first, so when history starts can't be told."
+        : "None of the change log's dates could be read, so when history starts can't be told.");
+  } else {
     const covered = U.filter((c) => c._created != null && c._created >= hist.earliest).length / u;
     const start = new Date(hist.earliest).toISOString().slice(0, 10);
     set("C3", evalThreshold(covered, checkDef.C3.threshold), covered, pct(covered),

@@ -2254,3 +2254,13 @@ test("Excel's sep= line is honoured and is not read as a header", () => {
   // The hint wins even where the header would have voted for a comma.
   assert.deepEqual(parseCSV("sep=;\r\n\"a,x\";b\r\n1;2\r\n").headers, ["a,x", "b"]);
 });
+
+// A change log with day/month-ambiguous dates used to throw inside C3 and blank the
+// whole report. It must report C3 as unclear and carry on.
+test("C3 reports a change log with ambiguous dates instead of throwing", () => {
+  const headers = ["case_id", "created_at", "closed_at", "status"];
+  const records = [{ case_id: "A", created_at: "2026-03-01 09:00", closed_at: "2026-03-03 09:00", status: "Solved" }];
+  const history = [{ case_id: "A", changed_at: "03/04/2026 10:00", field: "owner", old_value: "a", new_value: "b" }];
+  const r = runAudit({ records, mapping: autoMap(headers, rules), headers, history, rules });
+  assert.equal(r.checks.C3.outcome, "ambiguous_dates");
+});
