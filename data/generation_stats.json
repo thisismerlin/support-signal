@@ -57,5 +57,24 @@
     "cases_ending_on_internal_note": 1321,
     "rows_with_duplicates": 15689,
     "exact_duplicate_rows_with_duplicates": 529
+  },
+  "status": {
+    "seed": [
+      20261001,
+      2
+    ],
+    "rows": 15522,
+    "cases_with_status_rows": 3788,
+    "broken_trails": 379,
+    "intact_share": 0.8999,
+    "labels": [
+      "Awaiting Engineering",
+      "New",
+      "On-hold",
+      "Open",
+      "Pending",
+      "Solved"
+    ],
+    "automation_rows": 3700
   }
 }

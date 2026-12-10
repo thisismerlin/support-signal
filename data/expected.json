@@ -4,9 +4,10 @@
       "C1": "pass", "C2": "not_in_export", "C3": "not_in_export", "C4": "warn",
       "B1": "warn", "B2": "fail", "B3": "warn", "B4": "warn", "B5": "needs_human", "B6": "not_in_export",
       "B7": "needs_human", "B8": "pass", "B9": "pass", "B10": "pass", "B11": "not_in_export",
-      "AI1": "pass", "AI2": "warn", "AI3": "needs_human", "AI4": "warn", "AI5": "pass", "AI6": "warn"
+      "AI1": "pass", "AI2": "warn", "AI3": "needs_human", "AI4": "warn", "AI5": "pass", "AI6": "warn",
+      "T1": "not_in_export", "T2": "not_in_export", "T3": "not_in_export", "T4": "not_in_export"
     },
-    "uses": { "resolution": "warn", "transfers": "not_in_export", "csat": "warn", "churn": "warn", "ai": "warn", "resolution_audit": "not_in_export" },
+    "uses": { "resolution": "warn", "transfers": "not_in_export", "csat": "warn", "churn": "warn", "ai": "warn", "resolution_audit": "not_in_export", "time_in_state": "not_in_export" },
     "signals": { "slow_passed": "locked", "handoff": "locked", "theme_movers": "on", "exit_events": "on", "keep_human": "locked" },
     "drivers_hold": ["slow"]
   },
@@ -15,11 +16,25 @@
       "C1": "pass", "C2": "pass", "C3": "warn", "C4": "warn",
       "B1": "warn", "B2": "fail", "B3": "warn", "B4": "warn", "B5": "pass", "B6": "warn",
       "B7": "fail", "B8": "pass", "B9": "pass", "B10": "pass", "B11": "not_in_export",
-      "AI1": "pass", "AI2": "warn", "AI3": "needs_human", "AI4": "warn", "AI5": "pass", "AI6": "warn"
+      "AI1": "pass", "AI2": "warn", "AI3": "needs_human", "AI4": "warn", "AI5": "pass", "AI6": "warn",
+      "T1": "pass", "T2": "pass", "T3": "needs_human", "T4": "warn"
     },
-    "uses": { "resolution": "warn", "transfers": "warn", "csat": "warn", "churn": "pass", "ai": "warn", "resolution_audit": "not_in_export" },
+    "uses": { "resolution": "warn", "transfers": "warn", "csat": "warn", "churn": "pass", "ai": "warn", "resolution_audit": "not_in_export", "time_in_state": "warn" },
     "signals": { "slow_passed": "caution", "handoff": "caution", "theme_movers": "on", "exit_events": "on", "keep_human": "caution" },
     "drivers_hold": ["slow", "slow_passed"]
+  },
+
+  "_history_status": "larkspur_with_history.csv read with larkspur_history_log_status.csv as its change log: the original owner and group rows plus a fuller status trail with a changed_by column. Planted: a custom status (Awaiting Engineering) no suggestion covers, and one status change removed from exactly 10% of the cases with status rows. undecided is read with no status meanings given; decided with every status given a meaning, which is what the page's picker does. Every other check is unchanged from history.",
+  "history_status": {
+    "undecided": {
+      "checks": { "T1": "pass", "T2": "warn", "T3": "needs_human", "T4": "pass" },
+      "uses": { "time_in_state": "warn" },
+      "unsuggested": ["Awaiting Engineering"]
+    },
+    "decided": {
+      "checks": { "T1": "pass", "T2": "warn", "T3": "pass", "T4": "pass" },
+      "uses": { "time_in_state": "warn" }
+    }
   },
 
   "_comments": "larkspur_comment_rows.csv is the same cases as one row per case comment, with last_update_at dropped so it has to be derived. Collapsing must give the snapshot's verdicts exactly, with one deliberate exception: C4. The snapshot's 25 repeated case rows are an amber duplicate there and expand to identical comment rows here, where case uniqueness still holds after collapsing, so C4 passes. Named in comments_differ_from_snapshot so the exception has to be stated rather than discovered. Row and comment counts live in generation_stats.json.",
@@ -29,7 +44,8 @@
       "C1": "pass", "C2": "not_in_export", "C3": "not_in_export", "C4": "warn",
       "B1": "warn", "B2": "fail", "B3": "warn", "B4": "warn", "B5": "needs_human", "B6": "not_in_export",
       "B7": "needs_human", "B8": "pass", "B9": "pass", "B10": "pass", "B11": "not_in_export",
-      "AI1": "pass", "AI2": "warn", "AI3": "needs_human", "AI4": "warn", "AI5": "pass", "AI6": "warn"
+      "AI1": "pass", "AI2": "warn", "AI3": "needs_human", "AI4": "warn", "AI5": "pass", "AI6": "warn",
+      "T1": "not_in_export", "T2": "not_in_export", "T3": "not_in_export", "T4": "not_in_export"
     }
   },
 

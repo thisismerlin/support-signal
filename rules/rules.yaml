@@ -18,9 +18,9 @@
 # SHA, stamped into dist by the deploy workflow -- a commit cannot contain its own SHA,
 # so it is not committed, and an unstamped build says so rather than lying.
 meta:
-  version: 0.13.0
+  version: 0.14.0
   status: draft
-  updated: 2026-12-06
+  updated: 2026-12-10
   outcomes:
     pass: { label: Green, text: The data supports this. }
     warn: { label: Amber, text: Usable with care. The reason says what to watch. }
@@ -578,6 +578,55 @@ checks:
       limit of this tool, not a flaw in the data, so the use reports "needs a
       human" rather than amber "usable with care".
 
+  # ---------- time in each status ----------
+  # Read from the change log's status rows, which the history file already carries
+  # and every check before these ignored. Asked because support admins rebuild time
+  # in each status by hand and argue about which statuses count; the honest answer
+  # to that argument is that the tool can't know, so T3 asks the reader to decide
+  # and prints the decision with every verdict that rests on it.
+  - id: T1
+    band: C
+    dimension: completeness
+    reads_fields: [wait_time]
+    title: Status changes are recorded
+    failure_title: Status changes aren't recorded
+    warn_title: Only total wait time is recorded
+    metric: Status changes in the change log (green); a customer-wait total on each case but no status changes (amber); neither (not in export)
+    why: Time in each status needs to know when each status started and ended. A total wait column gives one number per case, with no order and no way to see a case go back to pending twice.
+    fix: In Salesforce, turn on field history for Status and export Case History. In Zendesk, pull ticket audits or ticket events through the API. In Freshdesk, switch on the daily ticket activities export. Upload the result as the history file.
+    refs: [salesforce-field-history, zendesk-durations]
+
+  - id: T2
+    band: B
+    dimension: consistency
+    reads_fields: [status]
+    title: Status trails hang together
+    failure_title: Status trails have gaps
+    metric: Share of cases with status changes whose every change starts from the status the last one ended on, and whose last change ends on the case's current status
+    threshold: { dir: higher, pass: 0.95, warn: 0.8, provisional: true }
+    why: A missing change means a stretch of time belongs to no status, or to the wrong one. A figure built on broken trails is short by exactly the time that went missing.
+    fix: Check that history tracking covers every status change, including ones made by automations, and that the export isn't filtered by date or by who made the change.
+
+  - id: T3
+    band: A
+    dimension: fit for use
+    reads_fields: [status]
+    title: Every status has a meaning
+    failure_title: Some statuses have no meaning yet
+    metric: Every status in the change log is marked as working, waiting on the customer, waiting on someone else, paused or closed by the reader
+    why: Whether pending counts as the team's time is a decision, not a fact in the data. Nothing in an export says which statuses a team counts, so this tool suggests a grouping and the reader confirms it. Every time-in-status figure depends on that choice.
+    fix: Confirm or change the meaning of each status in the list under the mapping table.
+
+  - id: T4
+    band: B
+    dimension: validity
+    reads_fields: []
+    title: People and automations are told apart
+    failure_title: Can't tell people's changes from automations'
+    metric: A changed_by column in the change log saying whether a person or an automation made each change
+    why: Automations solve cases after a quiet spell and set statuses on a schedule. Without knowing who made a change, that time is counted as the team's work.
+    fix: Include the user or automation that made each change in the history export, as a column named changed_by.
+
 uses:
   - id: resolution
     title: Resolution time analysis
@@ -608,6 +657,30 @@ uses:
     # fix-first weighting: nobody who uploaded case data alone should be told to
     # fix bot linking before fixing their cases.
     needs_file: bot
+
+  - id: time_in_state
+    title: Time in each status
+    required: [C2, T1, T2, T3]
+    optional: [C3, T4]
+
+# What each status means, for time in each status. The reader decides; these are
+# only the suggestions the page starts from, matched as whole words after lower-casing.
+# A status matching none starts as "not decided". PROVISIONAL: a starting point, and a
+# guess about one team's words, not a statement of what any status should mean.
+status_meanings:
+  provisional: true
+  groups:
+    - { id: working, label: Team working }
+    - { id: waiting_customer, label: Waiting on the customer }
+    - { id: waiting_other, label: Waiting on someone else }
+    - { id: paused, label: Paused }
+    - { id: closed, label: Closed }
+  suggest:
+    working: [new, open, in progress, assigned, active]
+    waiting_customer: [pending, awaiting customer, waiting on customer, awaiting reply, waiting for customer]
+    waiting_other: [on hold, on-hold, hold, escalated, waiting on third party]
+    paused: [snoozed, paused]
+    closed: [solved, closed, resolved, done, completed]
 
 signals:
   - id: slow_passed

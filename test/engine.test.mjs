@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { parseCSV, autoMap, mapColumns, headerVariants, runAudit, evalThreshold, nearDuplicate, collapseRows, readSummary, looksLikeSameFile, parseDate, dateOrderOf, looksLikeDate, twoDigitYearPivot, isClosedStatus } from "../src/engine.js";
+import { parseCSV, autoMap, mapColumns, headerVariants, runAudit, evalThreshold, nearDuplicate, collapseRows, readSummary, looksLikeSameFile, parseDate, dateOrderOf, looksLikeDate, twoDigitYearPivot, isClosedStatus, statusTrails, statusLabels, suggestStatusMeaning } from "../src/engine.js";
 
 const rules = JSON.parse(readFileSync(new URL("../dist/rules.json", import.meta.url)));
 const expected = JSON.parse(readFileSync(new URL("../data/expected.json", import.meta.url)));
@@ -2253,4 +2253,151 @@ test("Excel's sep= line is honoured and is not read as a header", () => {
   }
   // The hint wins even where the header would have voted for a comma.
   assert.deepEqual(parseCSV("sep=;\r\n\"a,x\";b\r\n1;2\r\n").headers, ["a,x", "b"]);
+});
+
+// A change log with day/month-ambiguous dates used to throw inside C3 and blank the
+// whole report. It must report C3 as unclear and carry on.
+test("C3 reports a change log with ambiguous dates instead of throwing", () => {
+  const headers = ["case_id", "created_at", "closed_at", "status"];
+  const records = [{ case_id: "A", created_at: "2026-03-01 09:00", closed_at: "2026-03-03 09:00", status: "Solved" }];
+  const history = [{ case_id: "A", changed_at: "03/04/2026 10:00", field: "owner", old_value: "a", new_value: "b" }];
+  const r = runAudit({ records, mapping: autoMap(headers, rules), headers, history, rules });
+  assert.equal(r.checks.C3.outcome, "ambiguous_dates");
+});
+
+// ---------- time in each status (T1 to T4) ----------
+// The demo's fuller status trail, read as the change log of the history export.
+// Expected verdicts and the planted flaws are in data/expected.json under
+// history_status, and in DATASHEET.md.
+{
+  const { headers, records } = load("larkspur_with_history.csv");
+  const log = load("larkspur_history_log_status.csv").records;
+  const mapping = autoMap(headers, rules);
+  const run = (status_meaning) => runAudit({ records, mapping, headers, history: log, rules, status_meaning });
+  const undecided = run({});
+  const want = expected.history_status;
+  for (const [id, v] of Object.entries(want.undecided.checks))
+    test(`history_status undecided: ${id} is ${v}`, () => assert.equal(undecided.checks[id].outcome, v, undecided.checks[id].detail));
+  test("history_status undecided: use time_in_state", () =>
+    assert.equal(undecided.uses.find((u) => u.id === "time_in_state").outcome, want.undecided.uses.time_in_state));
+  test("history_status: T2's share is the planted 90%", () =>
+    assert.equal(undecided.checks.T2.value.toFixed(3), (stats.status.intact_share).toFixed(3)));
+  test("history_status: the picker lists every planted status, and suggests none for the custom one", () => {
+    assert.deepEqual(undecided.status_labels.map((l) => l.label).sort(), [...stats.status.labels].sort());
+    const none = undecided.status_labels.filter((l) => !l.suggested).map((l) => l.label);
+    assert.deepEqual(none, want.undecided.unsuggested);
+  });
+  // What the picker does: take every suggestion, then decide the one it couldn't.
+  const meaning = Object.fromEntries(undecided.status_labels.map((l) => [l.label, l.suggested || "waiting_other"]));
+  const decided = run(meaning);
+  for (const [id, v] of Object.entries(want.decided.checks))
+    test(`history_status decided: ${id} is ${v}`, () => assert.equal(decided.checks[id].outcome, v, decided.checks[id].detail));
+  test("history_status decided: use time_in_state", () =>
+    assert.equal(decided.uses.find((u) => u.id === "time_in_state").outcome, want.decided.uses.time_in_state));
+  test("history_status: every check outside T is unchanged from the original log", () => {
+    const base = runAudit({ records, mapping, headers, history: load("larkspur_history_log.csv").records, rules });
+    for (const id of Object.keys(base.checks).filter((k) => !k.startsWith("T")))
+      assert.equal(decided.checks[id].outcome, base.checks[id].outcome, id);
+  });
+}
+
+// Inline data from here: each test names the input a real export will bring.
+const tisCases = (rows) => ({ headers: ["case_id", "created_at", "closed_at", "status"],
+  records: rows.map(([case_id, status]) => ({ case_id, created_at: "2026-03-01 09:00", closed_at: status === "Solved" ? "2026-03-03 09:00" : "", status })) });
+const tisRun = (cases, history, status_meaning = {}) => {
+  const { headers, records } = tisCases(cases);
+  return runAudit({ records, mapping: autoMap(headers, rules), headers, history, rules, status_meaning });
+};
+const ch = (case_id, changed_at, old_value, new_value, extra = {}) => ({ case_id, changed_at, field: "status", old_value, new_value, ...extra });
+
+test("T1 is not_in_export with no change log, and with a change log holding no status rows", () => {
+  assert.equal(tisRun([["A", "Solved"]], null).checks.T1.outcome, "not_in_export");
+  const r = tisRun([["A", "Solved"]], [{ case_id: "A", changed_at: "2026-03-01 10:00", field: "owner", old_value: "x", new_value: "y" }]);
+  assert.equal(r.checks.T1.outcome, "not_in_export");
+  assert.match(r.checks.T1.detail, /no status rows/);
+});
+
+test("T1 warns when only a customer-wait total is present", () => {
+  const headers = ["case_id", "created_at", "closed_at", "status", "requester_wait_minutes"];
+  const records = [{ case_id: "A", created_at: "2026-03-01 09:00", closed_at: "2026-03-02 09:00", status: "Solved", requester_wait_minutes: "60" }];
+  const r = runAudit({ records, mapping: autoMap(headers, rules), headers, history: null, rules });
+  assert.equal(r.checks.T1.outcome, "warn");
+});
+
+test("T2 counts a change that doesn't start where the last one ended as a break", () => {
+  const r = tisRun([["A", "Solved"], ["B", "Solved"], ["C", "Solved"]], [
+    ch("A", "2026-03-01 10:00", "New", "Open"), ch("A", "2026-03-02 10:00", "Open", "Solved"),
+    ch("B", "2026-03-01 10:00", "New", "Open"), ch("B", "2026-03-02 10:00", "Open", "Solved"),
+    ch("C", "2026-03-01 10:00", "New", "Open"), ch("C", "2026-03-02 10:00", "Pending", "Solved"),
+  ]);
+  assert.equal(r.checks.T2.value.toFixed(3), "0.667");
+  assert.equal(r.checks.T2.outcome, "fail");
+});
+
+test("T2 counts a trail that ends on a different status from the case export as a break", () => {
+  const r = tisRun([["A", "Pending"]], [ch("A", "2026-03-01 10:00", "New", "Open")]);
+  assert.equal(r.checks.T2.value, 0);
+});
+
+test("T2 reads status rows whatever the field is called: Status, state, padded", () => {
+  const r = tisRun([["A", "Solved"]], [
+    { ...ch("A", "2026-03-01 10:00", "New", "Open"), field: " Status " },
+    { ...ch("A", "2026-03-02 10:00", "Open", "Solved"), field: "state" },
+    { case_id: "A", changed_at: "2026-03-01 11:00", field: "ticket_status_reason", old_value: "x", new_value: "y" },
+  ]);
+  assert.equal(r.checks.T1.detail.startsWith("2 status changes"), true, r.checks.T1.detail);
+  assert.equal(r.checks.T2.value, 1);
+});
+
+test("T2 keeps file order for changes made in the same minute", () => {
+  const r = tisRun([["A", "Solved"]], [
+    ch("A", "2026-03-01 10:00", "New", "Open"), ch("A", "2026-03-01 10:00", "Open", "Pending"),
+    ch("A", "2026-03-02 10:00", "Pending", "Solved"),
+  ]);
+  assert.equal(r.checks.T2.value, 1);
+});
+
+test("T2 is ambiguous_dates when the change log's dates can be read either way", () => {
+  const r = tisRun([["A", "Solved"]], [ch("A", "03/04/2026 10:00", "New", "Open"), ch("A", "05/06/2026 10:00", "Open", "Solved")]);
+  assert.equal(r.checks.T2.outcome, "ambiguous_dates");
+});
+
+test("a change log that starts after the case was created still checks the trail it has", () => {
+  // History switched on mid-case: the first status row starts from Open, not New.
+  const r = tisRun([["A", "Solved"]], [ch("A", "2026-03-02 10:00", "Open", "Solved")]);
+  assert.equal(r.checks.T2.outcome, "pass");
+});
+
+test("T3 needs a human until every status has a meaning, and a status left undecided keeps it there", () => {
+  const h = [ch("A", "2026-03-01 10:00", "New", "Open"), ch("A", "2026-03-02 10:00", "Open", "Solved")];
+  assert.equal(tisRun([["A", "Solved"]], h).checks.T3.outcome, "needs_human");
+  assert.equal(tisRun([["A", "Solved"]], h, { New: "working", Open: "working" }).checks.T3.outcome, "needs_human");
+  assert.equal(tisRun([["A", "Solved"]], h, { New: "working", Open: "working", Solved: "closed" }).checks.T3.outcome, "pass");
+  assert.equal(tisRun([["A", "Solved"]], h, { New: "working", Open: "working", Solved: "nonsense" }).checks.T3.outcome, "needs_human");
+});
+
+test("T4 passes with changed_by on the status rows and warns without it", () => {
+  const h = [ch("A", "2026-03-01 10:00", "New", "Open", { changed_by: "automation" }), ch("A", "2026-03-02 10:00", "Open", "Solved", { changed_by: "agent" })];
+  assert.equal(tisRun([["A", "Solved"]], h).checks.T4.outcome, "pass");
+  assert.equal(tisRun([["A", "Solved"]], h.map(({ changed_by, ...x }) => x)).checks.T4.outcome, "warn");
+});
+
+test("status suggestions match whole words, longest phrase first", () => {
+  assert.equal(suggestStatusMeaning("On-hold", rules), "waiting_other");
+  assert.equal(suggestStatusMeaning("Pending", rules), "waiting_customer");
+  assert.equal(suggestStatusMeaning("Awaiting customer", rules), "waiting_customer");
+  assert.equal(suggestStatusMeaning("Reopened", rules), null);   // "open" inside a word is not open
+  assert.equal(suggestStatusMeaning("Awaiting Engineering", rules), null);
+});
+
+test("status labels are not listed when the status column holds prose", () => {
+  const long = "The customer said they would get back to us after checking with their payroll team";
+  const r = tisRun([["A", long], ["B", long + " again"]], [ch("A", "2026-03-01 10:00", "New", long)]);
+  assert.deepEqual(r.status_labels, []);
+  assert.doesNotMatch(JSON.stringify(r.checks.T3), /payroll/);
+});
+
+test("statusTrails and statusLabels: both sides of a change count, once per case", () => {
+  const t = statusTrails([ch("A", "2026-03-01 10:00", "New", "Open"), ch("A", "2026-03-02 10:00", "Open", "Solved"), ch("B", "2026-03-01 10:00", "Open", "Solved")]);
+  assert.deepEqual(statusLabels(t), [{ label: "Open", cases: 2 }, { label: "Solved", cases: 2 }, { label: "New", cases: 1 }]);
 });

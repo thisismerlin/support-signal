@@ -274,6 +274,8 @@ table.map select { font: inherit; max-width: 100%; padding: 7px 10px; border: 1p
 /* The date-order choice, in the row that maps the column it is about. */
 .map-order { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin-top: 8px; font-size: 0.8125rem; color: var(--warn); }
 .map-order select { font: inherit; padding: 4px 8px; border: 1px solid var(--rule); border-radius: 8px; background: var(--tile); color: var(--ink); }
+.status-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: baseline; margin: 0 0 12px; }
+.status-suggest { color: var(--muted); font-size: 0.8125rem; }
 .map-unlocks { display: block; color: var(--muted); font-size: 0.8125rem; line-height: 1.3; margin-top: 2px; max-width: 46ch; }
 .pii { font-size: 0.9rem; color: var(--warn); }
 .status { font-size: 0.9rem; color: var(--muted); }
@@ -427,7 +429,7 @@ footer p { max-width: 86ch; }
       <p>Export cases as CSV from your helpdesk. Remove names, emails and any text you don't want analysed first. The file is read by this page only.</p></div>
     <div class="files">
       <label for="file-cases">Cases (CSV)<span>One row per case, or one row per case comment or email. Twelve months is a good start.</span><input type="file" id="file-cases" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values"></label>
-      <label for="file-history">Change history (optional CSV)<span>Columns: case_id, changed_at, field, old_value, new_value.</span><input type="file" id="file-history" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values"></label>
+      <label for="file-history">Change history (optional CSV)<span>Columns: case_id, changed_at, field, old_value, new_value, and changed_by if you have it.</span><input type="file" id="file-history" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values"></label>
       <label for="file-bot">Bot conversations (optional CSV)<span>One row per AI conversation. Needed for the resolution audit.</span><input type="file" id="file-bot" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values"></label>
     </div>
     <p class="status" id="upload-status" aria-live="polite">Choose a cases file to begin.</p>
@@ -446,6 +448,11 @@ footer p { max-width: 86ch; }
       <div class="fixfirst"><h3>Fix these first.</h3><ol class="fix" id="fix"></ol></div>
     </section>
 
+    <section class="sec" id="status-section" hidden aria-labelledby="sts-h">
+      <div class="section-head"><h2 id="sts-h">What each status means.</h2>
+        <p>Whether a status counts as the team's time is your call, not something an export can say. Give each status a meaning and the time-in-status check uses it. The suggestions are a starting point, not a standard.</p></div>
+      <div id="status-meaning"></div>
+    </section>
     <section class="sec sec-alt" id="audit-section" aria-labelledby="aud-h">
       <div class="section-head"><h2 id="aud-h">Did the bot's claimed resolutions hold?</h2>
         <p>When an AI agent says it resolved something, the only honest check is what the customer did next.</p></div>
