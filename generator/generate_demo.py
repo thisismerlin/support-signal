@@ -592,5 +592,100 @@ def comment_self_check():
 
 stats["comments"] = comment_self_check()
 
+# ---------------------------------------------------------------------------
+# Status layer, for time in each status.
+#
+# The change log above records one status change per closed case, Open to Solved,
+# which is enough to show the log exists and nothing more. This writes a second
+# change log with a fuller status trail, on its own random stream after every other
+# file is written, so the case exports, the original log, the bot layer and the
+# comment layer stay byte-for-byte unchanged.
+#
+# larkspur_history_log_status.csv = every owner and group row of the original log,
+# plus the status trail, plus a changed_by column (agent or automation).
+# Planted for the T checks (see DATASHEET.md):
+#   - "Awaiting Engineering", a custom status no suggestion covers, so T3 asks.
+#   - One status change removed from exactly 10% of the cases that have status rows
+#     (never the first row, which would leave the chain intact), so T2 is amber.
+#   - changed_by present, so T4 is green.
+# Rows before HISTORY_START are dropped, as in the original log.
+# ---------------------------------------------------------------------------
+srng = np.random.default_rng([SEED, 2])
+STATUS_BROKEN_SHARE = 0.10
+
+
+def spick(seq):
+    return seq[srng.choice(len(seq))]
+
+
+status_rows = []   # (case_id, changed_at, old, new, by), in time order per case
+for a in accounts:
+    for c in a["cases"]:
+        cid = f"LS-{c['seq']}"
+        trail = ["New", "Open"]
+        for _ in range(int(srng.poisson(0.8))):
+            trail += ["Pending", "Open"]
+        if c["eng"]:
+            trail += ["Awaiting Engineering", "Open"]
+        elif srng.random() < 0.1:
+            trail += ["On-hold", "Open"]
+        final = "Solved" if c["closed"] is not None else c["status"]
+        if trail[-1] != final:
+            trail.append(final)
+        end = c["closed"] or END
+        span = (end - c["created"]).total_seconds()
+        n = len(trail) - 1
+        fracs = sorted(srng.uniform(0.0, 1.0, n - 1).tolist()) + [1.0] if c["closed"] is not None \
+            else sorted(srng.uniform(0.0, 1.0, n).tolist())
+        for k in range(n):
+            when = c["created"] + timedelta(seconds=span * fracs[k])
+            old, new = trail[k], trail[k + 1]
+            # Automations move a case from New to Open on assignment, and solve a
+            # case left pending.
+            by = "automation" if (old == "New" or (new == "Solved" and old == "Pending" and srng.random() < 0.5)) else "agent"
+            if when >= HISTORY_START:
+                status_rows.append(dict(case_id=cid, changed_at=iso(when), field="status", old_value=old,
+                                        new_value=new, changed_by=by))
+
+by_case_status = {}
+for i, r in enumerate(status_rows):
+    by_case_status.setdefault(r["case_id"], []).append(i)
+with_status = sorted(by_case_status)
+breakable = [cid for cid in with_status if len(by_case_status[cid]) >= 2]
+n_break = round(len(with_status) * STATUS_BROKEN_SHARE)
+drop = set()
+for cid in [breakable[i] for i in sorted(srng.choice(len(breakable), size=n_break, replace=False))]:
+    idx = by_case_status[cid]
+    drop.add(idx[1 + int(srng.integers(0, len(idx) - 1))])
+status_rows = [r for i, r in enumerate(status_rows) if i not in drop]
+
+status_log = [dict(h, changed_by="agent") for h in history if h["field"] != "status"] + status_rows
+STATUS_LOG_COLS = ["case_id", "changed_at", "field", "old_value", "new_value", "changed_by"]
+write(OUT / "larkspur_history_log_status.csv", STATUS_LOG_COLS, sorted(status_log, key=lambda h: h["changed_at"]))
+
+
+def status_self_check():
+    """Re-derive the planted status flaws from the written files alone."""
+    with open(OUT / "larkspur_history_log_status.csv", newline="", encoding="utf-8") as f:
+        rows = [r for r in csv.DictReader(f) if r["field"] == "status"]
+    with open(OUT / "larkspur_with_history.csv", newline="", encoding="utf-8") as f:
+        current = {r["case_id"]: r["status"] for r in csv.DictReader(f)}
+    trails = {}
+    for r in rows:
+        trails.setdefault(r["case_id"], []).append(r)
+    broken = 0
+    for cid, rs in trails.items():
+        ok = all(rs[k]["old_value"] == rs[k - 1]["new_value"] for k in range(1, len(rs)))
+        broken += not (ok and rs[-1]["new_value"] == current[cid])
+    assert broken == n_break, (broken, n_break)
+    labels = sorted({v for r in rows for v in (r["old_value"], r["new_value"])})
+    assert "Awaiting Engineering" in labels
+    return dict(seed=[SEED, 2], rows=len(rows), cases_with_status_rows=len(trails), broken_trails=broken,
+                intact_share=round(1 - broken / len(trails), 4), labels=labels,
+                automation_rows=sum(1 for r in rows if r["changed_by"] == "automation"))
+
+
+stats["status"] = status_self_check()
+
 (OUT / "generation_stats.json").write_text(json.dumps(stats, indent=2))
 print(json.dumps(stats, indent=2))
