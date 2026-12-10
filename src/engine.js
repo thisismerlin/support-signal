@@ -871,8 +871,136 @@ const cautionsFor = (active, reads) =>
   (!reads || !reads.length) ? [] : active.filter((c) => c.reads.some((t) => reads.includes(t)));
 
 // ---------- the audit ----------
+// ---------- time in each status ----------
+// The change log the history upload already carries has status rows next to its
+// owner and group rows. Every check before T1 read the owner and group rows and
+// skipped these, so an export that could answer "how long in each status?" was
+// never asked.
+const STATUS_FIELD = /^\s*(status|state)\s*$/i;
+const sameStatus = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
+
+// One case's status changes, oldest first. Rows that share a timestamp keep their
+// file order: two changes in the same minute are common (an automation and a person
+// at once), and re-ordering them would invent a break in the trail. A row whose time
+// can't be read sorts last rather than being dropped, so it still counts against T2.
+export function statusTrails(history, order = null) {
+  const trails = new Map();
+  (history || []).forEach((h, i) => {
+    if (!STATUS_FIELD.test(h.field ?? "")) return;
+    if (!trails.has(h.case_id)) trails.set(h.case_id, []);
+    trails.get(h.case_id).push({ from: h.old_value ?? "", to: h.new_value ?? "",
+      at: parseDate(h.changed_at, order), by: h.changed_by ?? null, i });
+  });
+  for (const t of trails.values())
+    t.sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity) || a.i - b.i);
+  return trails;
+}
+
+// Every status the trails mention, with how many cases mention it. Both sides of a
+// change count, because the first status of a case often appears only as an old value.
+export function statusLabels(trails) {
+  const n = new Map();
+  for (const t of trails.values()) {
+    const seen = new Set();
+    for (const c of t) for (const v of [c.from, c.to]) {
+      const k = String(v ?? "").trim();
+      if (k && !seen.has(k)) { seen.add(k); n.set(k, (n.get(k) || 0) + 1); }
+    }
+  }
+  return [...n].map(([label, cases]) => ({ label, cases }))
+    .sort((a, b) => b.cases - a.cases || a.label.localeCompare(b.label));
+}
+
+// The suggestion the page starts from, never a decision: whole-word match on the
+// rules' word lists, longest phrase first so "on hold" beats "hold".
+export function suggestStatusMeaning(label, rules) {
+  const t = String(label ?? "").toLowerCase().replace(/[_\/]+/g, " ").replace(/\s+/g, " ").trim();
+  const words = Object.entries(rules.status_meanings?.suggest || {})
+    .flatMap(([g, ws]) => ws.map((w) => [g, w])).sort((a, b) => b[1].length - a[1].length);
+  const hit = words.find(([, w]) => new RegExp(`(^|[^a-z])${w.replace(/[-]/g, "\\-")}($|[^a-z])`).test(t));
+  return hit ? hit[0] : null;
+}
+
+// T1 to T4. Returns the arguments for runAudit's set(), one entry per check, so the
+// four live together and runAudit only calls them.
+function statusChecks({ history, trails, order, U, fill, status_meaning, quotable, clip, rules, checkDef, pct }) {
+  const out = [];
+  const hasLog = !!(history && history.length);
+  const rows = [...trails.values()].reduce((a, t) => a + t.length, 0);
+  const wait = fill("wait_time") > 0;
+  const none = hasLog ? "The change log has no status rows." : "No change log to read status changes from.";
+
+  // T1
+  if (trails.size) out.push(["T1", "pass", 1, "Status changes",
+    `${rows.toLocaleString()} status changes across ${trails.size.toLocaleString()} cases.`]);
+  else if (wait) out.push(["T1", "warn", 0.5, "Wait total only",
+    `${none} A customer-wait total is present, so time waiting can be added up per case, but not the order of statuses or how often a case went back to waiting.`]);
+  else out.push(["T1", "not_in_export", 0, "Not recorded", `${none} Time in each status can't be measured.`]);
+
+  if (!trails.size) {
+    out.push(["T2", "not_in_export", null, "No trails", "No status changes to check."]);
+    out.push(["T3", "not_in_export", null, "No statuses", "No status changes, so no statuses to give a meaning."]);
+    out.push(["T4", "not_in_export", null, "No trails", "No status changes, so nothing to attribute."]);
+    return out;
+  }
+
+  // T2. The change log has its own date column, and a trail can only be put in order
+  // if its dates can be read one way.
+  if (order && (order.basis === "ambiguous" || order.basis === "mixed") && order.examined) {
+    out.push(["T2", "ambiguous_dates", null, "Date order unclear",
+      "The change log's dates could be read day-first or month-first, so the status changes can't be put in order."]);
+  } else {
+    const byId = new Map(U.map((c) => [c.case_id, c]));
+    let judged = 0, intact = 0, unknown = 0;
+    for (const [id, t] of trails) {
+      const c = byId.get(id);
+      if (!c) { unknown++; continue; }
+      judged++;
+      const chained = t.every((x, k) => k === 0 || sameStatus(x.from, t[k - 1].to));
+      const ends = c.status === undefined || sameStatus(t[t.length - 1].to, c.status);
+      if (chained && ends) intact++;
+    }
+    if (!judged) out.push(["T2", "needs_human", null, "No matching cases",
+      `None of the ${trails.size.toLocaleString()} cases in the change log is in the case export, so their trails can't be checked against it.`]);
+    else {
+      const v = intact / judged;
+      out.push(["T2", evalThreshold(v, checkDef.T2.threshold), v, pct(v),
+        `${intact.toLocaleString()} of ${judged.toLocaleString()} cases have an unbroken status trail. `
+        + `${(judged - intact).toLocaleString()} have a change missing or end on a different status from the case export, so part of their time belongs to no status.`
+        + (unknown ? ` ${unknown.toLocaleString()} cases in the change log aren't in the case export and weren't checked.` : "")]);
+    }
+  }
+
+  // T3. The reader decides. Labels go through the same guard as every other quoted
+  // value: the case export's status column decides whether status values may be quoted.
+  const labels = statusLabels(trails);
+  const groups = new Set((rules.status_meanings?.groups || []).map((g) => g.id));
+  const decided = (l) => groups.has((status_meaning || {})[clip(l.label)]);
+  const open = labels.filter((l) => !decided(l));
+  const named = (ls) => (quotable("status") ? ls.slice(0, 3).map((l) => `“${clip(l.label)}”`).join(", ") : "");
+  if (open.length) {
+    const list = named(open);
+    out.push(["T3", "needs_human", (labels.length - open.length) / labels.length,
+      `${open.length} of ${labels.length} undecided`,
+      `${open.length} of ${labels.length} statuses have no meaning yet${list ? `, including ${list}` : ""}. Whether a status counts as the team's time is a decision, so the reader has to make it.`]);
+  } else {
+    out.push(["T3", "pass", 1, `${labels.length} decided`,
+      `All ${labels.length} statuses have a meaning. Every time-in-status figure depends on those choices.`]);
+  }
+
+  // T4
+  const all = [...trails.values()].flat();
+  const by = all.filter((x) => x.by != null && String(x.by).trim() !== "").length / all.length;
+  if (by >= 0.95) out.push(["T4", "pass", by, "Changed by",
+    `${pct(by)} of status changes say who or what made them.`]);
+  else out.push(["T4", "warn", by, by ? pct(by) : "No changed by",
+    by ? `Only ${pct(by)} of status changes say who or what made them. The rest can't be told apart from automations.`
+      : "The change log doesn't say who made each change, so an automatic solve counts as the team's time."]);
+  return out;
+}
+
 export function runAudit({ records, mapping, headers = null, history = null, bot = null, rules,
-  source = "upload", date_order = {} }) {
+  source = "upload", date_order = {}, status_meaning = {} }) {
   const map = mapping;
   // Before anything is parsed: one date order per mapped date column, decided from that
   // column's values. 03/12/2026 is the third of December or the twelfth of March and the
@@ -1420,6 +1548,16 @@ export function runAudit({ records, mapping, headers = null, history = null, bot
 
   // Checks defined in the rules but not computed by this engine version. Without an
   // entry here the uses loop below dereferences undefined.
+  // Time in each status, from the change log's status rows.
+  const trails = statusTrails(history, hist ? hist.order.order : null);
+  for (const a of statusChecks({ history, trails, order: hist ? hist.order : null, U, fill, status_meaning,
+    quotable, clip, rules, checkDef, pct })) set(...a);
+  // The picker's list: every status, clipped, with the suggestion it starts from.
+  // Empty when the status column may not be quoted, so the page offers no picker
+  // rather than printing values the guard refused.
+  const status_labels = quotable("status") ? statusLabels(trails).slice(0, 40).map((l) => ({
+    label: clip(l.label), cases: l.cases, suggested: suggestStatusMeaning(l.label, rules) })) : [];
+
   for (const c of rules.checks) if (!R[c.id]) set(c.id, "needs_human", null, "Not yet", "This engine version doesn't run this check yet.");
 
   // ---------- the resolution audit ----------
@@ -1546,7 +1684,7 @@ export function runAudit({ records, mapping, headers = null, history = null, bot
       bot_claimed: botRows.length ? botClaimed : null, bot_same_as_cases: botSameFile,
       generated: new Date().toISOString() },
     load,
-    checks: R, uses, signals, fixFirst, drivers, resolution_audit, cautions,
+    checks: R, uses, signals, fixFirst, drivers, resolution_audit, cautions, status_labels,
     vendor_questions: rules.vendor_questions,
   };
 }

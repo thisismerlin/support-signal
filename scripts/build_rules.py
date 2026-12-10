@@ -165,7 +165,7 @@ for key in ("conflict_title", "conflict_fix"):
 # No caution may claim another check's outcome: it cannot know it, and saying so is how
 # "C4 passes" ended up printed on a run where C4 was failing.
 for name, c in r.get("cautions", {}).items():
-    if re.search(r"\b(C\d+|B\d+|AI\d+)\b.{0,24}\b(pass|passes|fail|fails|green|red|amber)\b", c.get("text", ""), re.I):
+    if re.search(r"\b(C\d+|B\d+|AI\d+|T\d+)\b.{0,24}\b(pass|passes|fail|fails|green|red|amber)\b", c.get("text", ""), re.I):
         errs.append(f"caution {name} asserts another check's outcome in its text")
 
 # Cautions attach by `reads:` tag, so a tag nothing declares, or a declared tag no
@@ -192,6 +192,21 @@ if ai6:
     for key in ("min_history_cases", "min_monthly_email_chat"):
         if not isinstance((ai6.get("params") or {}).get(key), int):
             errs.append(f"check AI6 has no integer params.{key}")
+# T3 and the page's status picker read these by name. A missing group list would leave
+# the picker empty and T3 asking the reader to decide with nothing to decide between.
+sm = r.get("status_meanings")
+if not isinstance(sm, dict):
+    errs.append("status_meanings is missing")
+else:
+    if sm.get("provisional") is not True:
+        errs.append("status_meanings must be marked provisional: the suggestions are guesses")
+    gids = [g.get("id") for g in sm.get("groups", [])]
+    if not gids or any(not g.get("label") for g in sm.get("groups", [])):
+        errs.append("status_meanings.groups must list groups, each with an id and a label")
+    errs += [f"status_meanings.suggest names group {k!r}, which is not a group" for k in sm.get("suggest", {})
+             if k not in gids]
+    for k, words in sm.get("suggest", {}).items():
+        errs += [f"status_meanings.suggest.{k} word {w!r} is not lowercase" for w in words if w != str(w).lower()]
 # The churn chart must never ship without the line saying what it cannot show.
 dr = r.get("drivers") or {}
 if "{tested}" not in str(dr.get("disclaimer", "")):
