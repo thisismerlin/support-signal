@@ -1026,6 +1026,50 @@ function activeCautions(rules, L) {
 const cautionsFor = (active, reads) =>
   (!reads || !reads.length) ? [] : active.filter((c) => c.reads.some((t) => reads.includes(t)));
 
+// ---------- change history ----------
+// The engine reads a change record by six fixed keys. Real exports call them CaseId,
+// ticket_id, field_name, OldValue, fromString and so on, and the upload passed them
+// through as they came: the log had rows, so C2 passed, and every key the checks read
+// was undefined, so nothing was counted. The columns are renamed here, by the same
+// name matching the case file uses, and a required one that can't be found is
+// reported rather than papered over. Only an exact or same-words match is taken: a
+// loose overlap would file "created by" as the change time.
+export function readHistory({ records, headers = null, rules }) {
+  const cols = rules.history_columns || {};
+  const hs = headers || (records && records.length ? Object.keys(records[0]) : []);
+  const hv = new Map(hs.map((h) => [h, headerVariants(h)]));
+  const pairs = [];
+  for (const [key, def] of Object.entries(cols)) {
+    const cands = [key.replace(/_/g, " "), ...(def.synonyms || [])].flatMap((c) => headerVariants(c));
+    for (const h of hs) {
+      let best = 0;
+      for (const c of cands) for (const v of hv.get(h)) best = Math.max(best, scorePair(c, v));
+      if (best >= TRUSTED_NAME) pairs.push({ key, header: h, score: best });
+    }
+  }
+  const keys = Object.keys(cols);
+  pairs.sort((a, b) => b.score - a.score || keys.indexOf(a.key) - keys.indexOf(b.key) || hs.indexOf(a.header) - hs.indexOf(b.header));
+  const map = {}, used = new Set();
+  for (const p of pairs) {
+    if (map[p.key] || used.has(p.header)) continue;
+    map[p.key] = p.header; used.add(p.header);
+  }
+  const missing = keys.filter((k) => cols[k].required && !map[k]);
+  const out = (records || []).map((r) => Object.fromEntries(keys.filter((k) => map[k]).map((k) => [k, r[map[k]]])));
+  return { records: out, map, missing };
+}
+
+const HISTORY_WORDS = { case_id: "the case ID", changed_at: "the time of the change", field: "the field that changed", new_value: "the new value" };
+
+// The required keys no record carries a value for. Checked in the engine as well as at
+// upload, so a caller that skips readHistory gets "needs a human", not a silent pass.
+export function historyGaps(history, rules) {
+  if (!history || !history.length) return [];
+  const blank = (v) => v === undefined || v === null || String(v).trim() === "";
+  return Object.entries(rules.history_columns || {}).filter(([, d]) => d.required)
+    .map(([k]) => k).filter((k) => !history.some((h) => !blank(h[k])));
+}
+
 // ---------- the audit ----------
 // ---------- time in each status ----------
 // The change log the history upload already carries has status rows next to its
@@ -1378,7 +1422,11 @@ export function runAudit({ records, mapping, headers = null, history = null, bot
   const fill = (k) => (has(k) && u ? U.filter((c) => real(c[k])).length / u : null);
   const ufill = fill;
 
-  // history: owners per case and earliest change
+  // history: owners per case and earliest change. A log missing a key the checks read
+  // is set aside here and named in C2, so nothing below counts from an empty column.
+  const historyRows = history ? history.length : 0;
+  const histGaps = historyGaps(history, rules);
+  if (histGaps.length) history = null;
   let hist = null;
   if (history && history.length) {
     const byCase = new Map();
@@ -1408,7 +1456,9 @@ export function runAudit({ records, mapping, headers = null, history = null, bot
 
   // C2
   const countCols = ["owner_changes", "group_changes", "reopen_count"].filter((k) => fill(k) > 0);
-  if (hist) set("C2", "pass", 1, "History file", `${history.length.toLocaleString()} change records loaded.`);
+  if (histGaps.length) set("C2", "needs_human", null, "History unreadable",
+    `${historyRows.toLocaleString()} change records loaded, but no column was recognised as ${histGaps.map((k) => HISTORY_WORDS[k] || k).join(", ")}. Rename those columns to case_id, changed_at, field and new_value, or the transfers can't be counted.`);
+  else if (hist) set("C2", "pass", 1, "History file", `${history.length.toLocaleString()} change records loaded.`);
   else if (countCols.length) set("C2", "warn", 0.5, "Counts only", `Count columns present (${countCols.map((k) => rules.fields[k].label).join(", ")}) but no change log, so you know how many owners, not who or when.`);
   else set("C2", "not_in_export", 0, "Snapshot", "Each case appears only in its final state. Transfers, reopens and time spent with each team can't be seen.");
 
@@ -1846,7 +1896,7 @@ export function runAudit({ records, mapping, headers = null, history = null, bot
     // the engine a pure function of its inputs; the deploy workflow puts it there.
     meta: { version: String(rules.meta.version), rules_status: rules.meta.status,
       build: rules.meta.build || "unstamped", source,
-      rows: n, cases: u, shape: L.shape, history_rows: history ? history.length : 0, bot_rows: botRows.length,
+      rows: n, cases: u, shape: L.shape, history_rows: historyRows, bot_rows: botRows.length,
       bot_claimed: botRows.length ? botClaimed : null, bot_same_as_cases: botSameFile,
       generated: new Date().toISOString() },
     load,

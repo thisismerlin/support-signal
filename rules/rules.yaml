@@ -321,6 +321,24 @@ fields:
   # must never win that header, in either direction.
   bot_linked_cases:     { label: Linked cases, shape: id, file: bot, synonyms: [linked case ids, linked cases, linked case id, bot linked cases] }
 
+# The change-history file's columns. The engine reads six keys from each change
+# record, and a real export names none of them that way: a file whose columns were
+# never recognised still had rows, so C2 passed on "history present" with nothing in
+# it counted. Each upload is renamed to these keys first, and a log missing a required
+# one is held back as needing a human rather than passed.
+# The vendor names below were recalled from vendor documentation, not read from the
+# page while writing this: unverified until seen in a real file.
+#   Salesforce Case History: CaseId, Field, OldValue, NewValue, CreatedDate, CreatedById
+#   Zendesk ticket audits:   ticket_id, field_name, previous_value, value, created_at, author_id
+#   Jira changelog:          issue key, field, fromString, toString, created, author
+history_columns:
+  case_id:    { required: true,  synonyms: [case id, ticket id, issue key, issue id, caseid, parent id, ticket, case] }
+  changed_at: { required: true,  synonyms: [changed at, change date, changed date, created date, created at, created, timestamp, date, edit date] }
+  field:      { required: true,  synonyms: [field, field name, field changed] }
+  new_value:  { required: true,  synonyms: [new value, to string, to, value, newvalue] }
+  old_value:  { required: false, synonyms: [old value, previous value, from string, from, oldvalue] }
+  changed_by: { required: false, synonyms: [changed by, author, author id, created by id, created by, updated by, actor] }
+
 checks:
   - id: C1
     band: C
@@ -340,7 +358,7 @@ checks:
     reads_fields: [owner_changes, group_changes, reopen_count]
     title: Case history is available
     failure_title: Only a final-state snapshot
-    metric: History file present (green), count columns only (amber), neither (not in export)
+    metric: History file present with its columns recognised (green), present but unreadable (needs a human), count columns only (amber), neither (not in export)
     why: Without history you can't see transfers, reopens or how long cases sat with each team. Standard CSV exports usually leave it out.
     fix: In Zendesk, add ticket metrics fields or pull ticket audits through the API. In Salesforce, turn on field history for Owner and Status and export Case History.
     refs: [zendesk-exports, freshdesk-export, zendesk-ticket-metrics]

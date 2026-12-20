@@ -226,6 +226,12 @@ for key in ("closed", "negations", "fillers"):
         continue
     errs += [f"status_words.{key} {w!r} is not one lower-case word" for w in words
              if not isinstance(w, str) or w != w.lower() or not re.fullmatch(r"[^\W_]+", w)]
+# The engine reads these six keys from every change record by name, so a missing one
+# would silently empty C2, C3 and the status checks rather than fail.
+HISTORY_KEYS = {"case_id", "changed_at", "field", "new_value", "old_value", "changed_by"}
+hc = r.get("history_columns") or {}
+errs += [f"history_columns is missing {k}" for k in sorted(HISTORY_KEYS - set(hc))]
+errs += [f"history_columns.{k} is not a key the engine reads" for k in sorted(set(hc) - HISTORY_KEYS)]
 # One version number, kept in rules.yaml. package.json has to carry a version of its
 # own because npm insists, so it is checked against this one here rather than trusted
 # to be bumped by hand alongside it, which is how the two came to disagree.

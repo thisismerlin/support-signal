@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { parseCSV, autoMap, mapColumns, headerVariants, runAudit, evalThreshold, nearDuplicate, collapseRows, readSummary, looksLikeSameFile, parseDate, dateOrderOf, looksLikeDate, twoDigitYearPivot, isClosedStatus, statusTrails, statusLabels, suggestStatusMeaning, hasZone, setStatusWords, parseTable, parseJSONTable } from "../src/engine.js";
+import { parseCSV, autoMap, mapColumns, headerVariants, runAudit, evalThreshold, nearDuplicate, collapseRows, readSummary, looksLikeSameFile, parseDate, dateOrderOf, looksLikeDate, twoDigitYearPivot, isClosedStatus, statusTrails, statusLabels, suggestStatusMeaning, hasZone, setStatusWords, parseTable, parseJSONTable, readHistory, historyGaps } from "../src/engine.js";
 
 const rules = JSON.parse(readFileSync(new URL("../dist/rules.json", import.meta.url)));
 const expected = JSON.parse(readFileSync(new URL("../data/expected.json", import.meta.url)));
@@ -2569,4 +2569,46 @@ test("JSON that cannot be read says so and returns nothing to judge", () => {
   // A lone object is one record, and an empty list is an empty table, not an error.
   assert.equal(parseTable('{"a": 1, "b": {"c": 2}}').records.length, 1);
   assert.deepEqual(parseTable("[]").records, []);
+});
+
+// ------------------------------------------------------------ history columns
+// A real change log names its columns its own way. Passed through as it came, every
+// key the engine reads was undefined and C2 still passed on "history present".
+test("readHistory renames vendor change-log columns to the keys the checks read", () => {
+  const sf = readHistory({ headers: ["CaseId", "Field", "OldValue", "NewValue", "CreatedDate", "CreatedById"],
+    records: [{ CaseId: "A", Field: "Owner", OldValue: "x", NewValue: "y", CreatedDate: "2026-03-01 10:00", CreatedById: "u1" }], rules });
+  assert.deepEqual(sf.missing, []);
+  assert.deepEqual(sf.records[0], { case_id: "A", changed_at: "2026-03-01 10:00", field: "Owner", new_value: "y", old_value: "x", changed_by: "u1" });
+  const zd = readHistory({ headers: ["ticket_id", "field_name", "previous_value", "value", "created_at", "author_id"],
+    records: [{ ticket_id: "7", field_name: "status", previous_value: "open", value: "solved", created_at: "2026-03-01", author_id: "9" }], rules });
+  assert.deepEqual(zd.missing, []);
+  assert.equal(zd.records[0].new_value, "solved");
+  assert.equal(zd.records[0].old_value, "open");
+  assert.equal(zd.records[0].changed_by, "9");
+  // The demo's own names are the keys, and must come through untouched.
+  const own = readHistory({ headers: ["case_id", "changed_at", "field", "old_value", "new_value"],
+    records: [{ case_id: "A", changed_at: "t", field: "f", old_value: "o", new_value: "n" }], rules });
+  assert.deepEqual(own.records[0], { case_id: "A", changed_at: "t", field: "f", new_value: "n", old_value: "o" });
+});
+
+test("readHistory names the required columns it could not find, and a loose overlap is not a match", () => {
+  const r = readHistory({ headers: ["Ticket", "Created by", "Thing", "Stuff"], records: [{ Ticket: "A", "Created by": "u", Thing: 1, Stuff: 2 }], rules });
+  assert.deepEqual(r.missing, ["changed_at", "field", "new_value"]);
+  assert.equal(r.map.changed_by, "Created by");
+});
+
+test("C2 needs a human, not a pass, when the change log's columns weren't recognised", () => {
+  const cases = tisCases([["A", "Solved"], ["B", "Solved"]]);
+  const raw = [{ CaseRef: "A", When: "2026-03-01 10:00", What: "Owner", Was: "x", Now: "y" }];
+  const r = runAudit({ records: cases.records, mapping: autoMap(cases.headers, rules), headers: cases.headers, history: raw, rules });
+  assert.equal(r.checks.C2.outcome, "needs_human");
+  assert.match(r.checks.C2.detail, /1 change records loaded, but no column was recognised as the case ID/);
+  // Set aside, not counted: C3 measures no log rather than an empty one.
+  assert.equal(r.checks.C3.outcome, "not_in_export");
+  assert.equal(r.meta.history_rows, 1);
+  assert.deepEqual(historyGaps(raw, rules), ["case_id", "changed_at", "field", "new_value"]);
+  // The same log, renamed, passes.
+  const ok = readHistory({ records: [{ CaseId: "A", CreatedDate: "2026-03-01 10:00", Field: "Owner", OldValue: "x", NewValue: "y" }], rules });
+  const r2 = runAudit({ records: cases.records, mapping: autoMap(cases.headers, rules), headers: cases.headers, history: ok.records, rules });
+  assert.equal(r2.checks.C2.outcome, "pass");
 });

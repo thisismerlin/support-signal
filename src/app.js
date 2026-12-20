@@ -390,9 +390,16 @@
     const text = await readFile($("#file-history"));
     const h = text ? parseTable(text) : null;
     if (h && h.error) { state.uploadHistory = null; $("#history-status").textContent = h.error; return; }
-    state.uploadHistory = h ? h.records : null;
+    // Renamed to the keys the checks read. A file whose columns weren't recognised
+    // used to pass C2 with nothing counted; now the upload says so, and so does C2.
+    const read = h ? readHistory({ records: h.records, headers: h.headers, rules: RULES }) : null;
+    state.uploadHistory = read ? read.records : null;
     state.statusMeaning = {};
-    $("#history-status").textContent = state.uploadHistory ? `${state.uploadHistory.length.toLocaleString()} change records read.` : "";
+    const WORDS = { case_id: "case ID", changed_at: "time of change", field: "field changed", new_value: "new value" };
+    const gap = read && read.missing.length
+      ? ` No column was recognised as the ${read.missing.map((k) => WORDS[k] || k).join(", ")}, so the history checks can't count anything. Rename those columns to case_id, changed_at, field and new_value.` : "";
+    $("#history-status").textContent = state.uploadHistory ? `${state.uploadHistory.length.toLocaleString()} change records read.${gap}` : "";
+    $("#history-status").classList.toggle("status-warn", !!gap);
   }
   // Mapped in bot scope, so bot synonyms are never offered a case file's columns.
   async function onBot() {
