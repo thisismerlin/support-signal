@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { parseCSV, autoMap, mapColumns, headerVariants, runAudit, evalThreshold, nearDuplicate, collapseRows, readSummary, looksLikeSameFile, parseDate, dateOrderOf, looksLikeDate, twoDigitYearPivot, isClosedStatus, statusTrails, statusLabels, suggestStatusMeaning, hasZone, setStatusWords, parseTable, parseJSONTable, readHistory, historyGaps } from "../src/engine.js";
+import { parseCSV, autoMap, mapColumns, headerVariants, runAudit, evalThreshold, nearDuplicate, collapseRows, readSummary, looksLikeSameFile, parseDate, dateOrderOf, looksLikeDate, twoDigitYearPivot, isClosedStatus, statusTrails, statusLabels, suggestStatusMeaning, hasZone, setStatusWords, parseTable, parseJSONTable, readHistory, historyGaps, sniffBytes } from "../src/engine.js";
 
 const rules = JSON.parse(readFileSync(new URL("../dist/rules.json", import.meta.url)));
 const expected = JSON.parse(readFileSync(new URL("../data/expected.json", import.meta.url)));
@@ -2611,4 +2611,24 @@ test("C2 needs a human, not a pass, when the change log's columns weren't recogn
   const ok = readHistory({ records: [{ CaseId: "A", CreatedDate: "2026-03-01 10:00", Field: "Owner", OldValue: "x", NewValue: "y" }], rules });
   const r2 = runAudit({ records: cases.records, mapping: autoMap(cases.headers, rules), headers: cases.headers, history: ok.records, rules });
   assert.equal(r2.checks.C2.outcome, "pass");
+});
+
+// ------------------------------------------------------------ what a file is
+// A workbook picked by mistake was decoded as UTF-8 and offered as a row of garbage
+// headers to map. It is now named from its first bytes, before any decoding.
+test("sniffBytes names workbooks, PDFs and binary files, and passes text through", () => {
+  const u8 = (...a) => new Uint8Array(a);
+  assert.equal(sniffBytes(u8(0x50, 0x4b, 0x03, 0x04, 0x14)).kind, "xlsx");
+  assert.match(sniffBytes(u8(0x50, 0x4b, 0x03, 0x04)).error, /Excel workbook \(\.xlsx\).*Save it .* as CSV/);
+  assert.equal(sniffBytes(u8(0xd0, 0xcf, 0x11, 0xe0, 0xa1)).kind, "xls");
+  assert.equal(sniffBytes(u8(0x25, 0x50, 0x44, 0x46, 0x2d)).kind, "pdf");
+  assert.equal(sniffBytes(u8(0x61, 0x00, 0x62)).kind, "binary");
+  // Excel's "Unicode text" is UTF-16 with a byte-order mark, and its NULs are not binary.
+  assert.deepEqual(sniffBytes(u8(0xff, 0xfe, 0x61, 0x00)), { kind: "text", encoding: "utf-16le" });
+  assert.deepEqual(sniffBytes(u8(0xfe, 0xff, 0x00, 0x61)), { kind: "text", encoding: "utf-16be" });
+  const csv = new TextEncoder().encode("case_id,status\nA,Open\n");
+  assert.deepEqual(sniffBytes(csv), { kind: "text", encoding: "utf-8" });
+  assert.deepEqual(sniffBytes(new Uint8Array(0)), { kind: "text", encoding: "utf-8" });
+  // A file named .csv that starts "PK" as text is still a CSV: only the full ZIP mark counts.
+  assert.equal(sniffBytes(new TextEncoder().encode("PK,status\n1,Open")).kind, "text");
 });

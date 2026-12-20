@@ -286,9 +286,38 @@
   function renderVendor(r) { $("#vendor").innerHTML = r.vendor_questions.map((q) => `<li>${esc(q)}</li>`).join(""); }
 
   // ---------- upload ----------
+  // Read as bytes first, so a workbook or PDF picked by mistake is named before it is
+  // decoded into a row of garbage headers. Throws with a message fit to show.
   function readFile(input) {
-    return new Promise((res, rej) => { const f = input.files[0]; if (!f) return res(null); const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsText(f); });
+    return new Promise((res, rej) => {
+      const f = input.files[0]; if (!f) return res(null);
+      const fr = new FileReader();
+      fr.onload = () => {
+        try {
+          const bytes = new Uint8Array(fr.result);
+          const s = sniffBytes(bytes);
+          if (s.error) return rej(new Error(s.error));
+          res(new TextDecoder(s.encoding).decode(bytes));
+        } catch (e) { rej(e); }
+      };
+      fr.onerror = () => rej(new Error("The browser couldn't read this file. Try choosing it again."));
+      fr.readAsArrayBuffer(f);
+    });
   }
+  // One guard for all three pickers. A throw inside a change handler was an unhandled
+  // rejection: the status line kept its old text and the page looked as if it had
+  // taken the file. The message is the reader's or a plain fallback, never a stack.
+  const guarded = (fn, statusId, reset) => async () => {
+    $("#" + statusId).classList.remove("status-warn");
+    try { await fn(); }
+    catch (e) {
+      reset();
+      const el = $("#" + statusId);
+      el.textContent = e && e.message && !/^[A-Z][a-zA-Z]*Error\b/.test(e.message) && e.message.length < 300
+        ? e.message : "This file couldn't be read. Check it is a CSV or JSON export and try again.";
+      el.classList.add("status-warn");
+    }
+  };
   // How a JSON file was read, said at upload: which list inside it was taken.
   const readAs = (t) => (t.format === "csv" ? "" : ` from ${t.format === "jsonl" ? "JSON lines" : "JSON"}${t.json_path ? `, the list under \u201c${t.json_path}\u201d` : ""}`);
   async function onCases() {
@@ -307,7 +336,7 @@
     state.dateOrder = {};
     state.statusMeaning = {};
     state.upload = parseTable(text);
-    if (state.upload.error) { $("#upload-status").textContent = state.upload.error; return; }
+    if (state.upload.error) throw new Error(state.upload.error);
     // Values are passed too: a column no name matches can still be inferred from them.
     const m = mapColumns({ headers: state.upload.headers, rules: RULES, records: state.upload.records });
     state.mapping = m.map;
@@ -402,7 +431,7 @@
   async function onHistory() {
     const text = await readFile($("#file-history"));
     const h = text ? parseTable(text) : null;
-    if (h && h.error) { state.uploadHistory = null; $("#history-status").textContent = h.error; return; }
+    if (h && h.error) throw new Error(h.error);
     // Renamed to the keys the checks read. A file whose columns weren't recognised
     // used to pass C2 with nothing counted; now the upload says so, and so does C2.
     const read = h ? readHistory({ records: h.records, headers: h.headers, rules: RULES }) : null;
@@ -419,7 +448,7 @@
     const text = await readFile($("#file-bot"));
     if (!text) { state.uploadBot = null; $("#bot-status").textContent = ""; return; }
     const b = parseTable(text);
-    if (b.error) { state.uploadBot = null; $("#bot-status").textContent = b.error; return; }
+    if (b.error) throw new Error(b.error);
     state.uploadBot = { records: b.records, headers: b.headers,
       mapping: mapColumns({ headers: b.headers, rules: RULES, scope: "bot", records: b.records }).map };
     const found = Object.keys(state.uploadBot.mapping).filter((k) => k.startsWith("bot_")).length;
@@ -572,9 +601,9 @@
   }
   document.querySelectorAll("[data-src]").forEach((b) => b.addEventListener("click", () => setSource(b.dataset.src)));
   $("#drivers-toggle").addEventListener("click", () => { state.driversOn = !state.driversOn; updateDrivers(); });
-  $("#file-cases").addEventListener("change", onCases);
-  $("#file-history").addEventListener("change", onHistory);
-  $("#file-bot").addEventListener("change", onBot);
+  $("#file-cases").addEventListener("change", guarded(onCases, "upload-status", () => { state.upload = null; state.mapping = null; $("#mapping").innerHTML = ""; $("#run-upload").disabled = true; renderRead(); }));
+  $("#file-history").addEventListener("change", guarded(onHistory, "history-status", () => { state.uploadHistory = null; }));
+  $("#file-bot").addEventListener("change", guarded(onBot, "bot-status", () => { state.uploadBot = null; }));
   $("#run-upload").addEventListener("click", runUpload);
   $("#copy-report").addEventListener("click", async () => {
     const text = JSON.stringify(state.report, null, 2);

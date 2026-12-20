@@ -138,6 +138,30 @@ export function parseJSONTable(text) {
   return { headers, records, format, ...(path ? { json_path: path } : {}) };
 }
 
+// What a file is, from its first bytes, before anything tries to read it as text. A
+// spreadsheet picked by mistake was read as UTF-8 and its ZIP bytes became a row of
+// garbage headers that the page then offered to map. A file the page can't read is
+// named, with what to do instead. UTF-16 is how Excel saves "Unicode text", and was
+// read as UTF-8 with a NUL between every letter.
+const SPREADSHEET = "Save it from your spreadsheet app as CSV (comma or tab delimited), then choose that file.";
+export function sniffBytes(bytes) {
+  const b = bytes || new Uint8Array(0);
+  const at = (i) => b[i];
+  if (at(0) === 0xff && at(1) === 0xfe) return { kind: "text", encoding: "utf-16le" };
+  if (at(0) === 0xfe && at(1) === 0xff) return { kind: "text", encoding: "utf-16be" };
+  if (at(0) === 0x50 && at(1) === 0x4b && at(2) === 0x03 && at(3) === 0x04)
+    return { kind: "xlsx", error: `This looks like an Excel workbook (.xlsx), which this page can't read. ${SPREADSHEET}` };
+  if (at(0) === 0xd0 && at(1) === 0xcf && at(2) === 0x11 && at(3) === 0xe0)
+    return { kind: "xls", error: `This looks like an older Excel workbook (.xls), which this page can't read. ${SPREADSHEET}` };
+  if (at(0) === 0x25 && at(1) === 0x50 && at(2) === 0x44 && at(3) === 0x46)
+    return { kind: "pdf", error: "This looks like a PDF, which this page can't read. Export the cases from your helpdesk as CSV or JSON instead." };
+  // A NUL in the first few kilobytes, with no UTF-16 mark: not a text export.
+  const n = Math.min(b.length, 4096);
+  for (let i = 0; i < n; i++) if (b[i] === 0)
+    return { kind: "binary", error: "This file isn't text, so it can't be read as a CSV or JSON export. Export the cases from your helpdesk as CSV or JSON instead." };
+  return { kind: "text", encoding: "utf-8" };
+}
+
 // One door for an uploaded file, whatever it is. JSON is told by its first character;
 // anything else is a delimited file.
 export function parseTable(text) {
