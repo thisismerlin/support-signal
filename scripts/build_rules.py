@@ -243,6 +243,14 @@ for key in ("good", "bad", "no_response"):
         errs += [f"csat_text.{key} {w!r} is not lower case" for w in words if not isinstance(w, str) or w != w.lower()]
 if ct and set(ct.get("good", [])) & set(ct.get("bad", [])):
     errs.append("csat_text: a word is both good and bad")
+# B3's count of distinct reasons is read by name, and like every judgement value it is
+# a starting point, not a benchmark.
+b3 = next((c for c in r["checks"] if c["id"] == "B3"), {})
+sp = b3.get("sprawl") or {}
+if not (isinstance(sp.get("pass"), (int, float)) and isinstance(sp.get("warn"), (int, float)) and sp.get("dir") == "lower"):
+    errs.append("B3.sprawl needs dir: lower, pass and warn")
+elif sp.get("provisional") is not True:
+    errs.append("B3.sprawl must be marked provisional: it is not calibrated")
 # One version number, kept in rules.yaml. package.json has to carry a version of its
 # own because npm insists, so it is checked against this one here rather than trusted
 # to be bumped by hand alongside it, which is how the two came to disagree.

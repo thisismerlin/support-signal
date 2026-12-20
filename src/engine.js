@@ -1629,7 +1629,12 @@ export function runAudit({ records, mapping, headers = null, history = null, bot
       if (nearDuplicate(names[a], names[b])) nearDups.push([names[a], names[b]]);
     const rare = realReasons.filter(([, k]) => k < 5).length;
     const tail = realReasons.length ? rare / realReasons.length : 0;
-    const outcome = nearDups.length === 0 && tail < 0.2 ? "pass" : nearDups.length <= 3 ? "warn" : "fail";
+    const shape = nearDups.length === 0 && tail < 0.2 ? "pass" : nearDups.length <= 3 ? "warn" : "fail";
+    // The count is judged on its own and the worse of the two stands: an even spread
+    // over hundreds of codes has neither duplicates nor a rare tail to catch it.
+    const sprawl = evalThreshold(realReasons.length, checkDef.B3.sprawl);
+    const RANK = { pass: 0, warn: 1, fail: 2 };
+    const outcome = RANK[sprawl] > RANK[shape] ? sprawl : shape;
     // Both the sentence and the `pairs` extra are capped. The extra mattered most: it
     // was raw, uncapped, and invisible in the page, so it reached the clipboard
     // without ever being seen on screen.
@@ -1639,7 +1644,7 @@ export function runAudit({ records, mapping, headers = null, history = null, bot
       ? `Near-duplicates: ${shown.map(([x, y]) => `\u201c${x}\u201d / \u201c${y}\u201d`).join(", ")}${nearDups.length > shown.length ? `, and ${nearDups.length - shown.length} more` : ""}. `
       : nearDups.length ? `${plural(nearDups.length, "near-duplicate pair")} found. ` : "";
     set("B3", outcome, nearDups.length, `${nearDups.length} pairs`,
-      `${realReasons.length} distinct reasons. ${pairText}${rare} used fewer than 5 times.`,
+      `${realReasons.length} distinct reasons${sprawl === "pass" ? "" : `, more than ${checkDef.B3.sprawl.pass} for an agent to choose between`}. ${pairText}${rare} used fewer than 5 times.`,
       { pairs: shown, pairs_found: nearDups.length });
   } else set("B3", "not_in_export", null, "No reason", "No contact reason column.");
 

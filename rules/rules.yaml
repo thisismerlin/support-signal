@@ -467,7 +467,13 @@ checks:
     title: Reason codes are a tidy set
     failure_title: Reason codes have sprawled
     too_few_title: Reason codes can't be judged
-    metric: Near-duplicate reason pairs (green none, amber up to 3) and share of reasons used fewer than 5 times
+    metric: Near-duplicate reason pairs (green none, amber up to 3), share of reasons used fewer than 5 times, and how many distinct reasons there are
+    # How many distinct reasons there are, judged on its own. A taxonomy spread evenly
+    # over 400 codes has no rare tail and no near-duplicate names, so it passed green
+    # while printing the count that proved the sprawl (issue #1). An absolute count,
+    # not a rate per case: the limit is how many codes an agent can choose between,
+    # which does not grow with volume.
+    sprawl: { dir: lower, pass: 60, warn: 150, provisional: true }
     why: Duplicates like "SSO" and "Single sign-on" split one issue in two and make trends meaningless.
     fix: Merge near-duplicates, retire rarely used values, and keep each level to a handful of options.
     refs: [supportbench-taxonomy, xebia-contact-reasons]

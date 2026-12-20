@@ -2690,3 +2690,19 @@ test("B8 counts word ratings as scores and a survey sent unanswered as none", ()
   const r = runAudit({ records, mapping: autoMap(headers, rules), headers, rules });
   assert.equal(r.checks.B8.value, 0.5);
 });
+
+// ------------------------------------------------------------ reason sprawl (issue #1)
+// 400 codes used evenly had no rare tail and no near-duplicate names, so B3 passed
+// green while printing "400 distinct reasons".
+test("B3 judges how many distinct reasons there are, not only duplicates and the rare tail", () => {
+  const { headers, records } = load(FILES.snapshot);
+  const run = (n) => runAudit({ records: records.map((r, i) => ({ ...r, reason: `Reason ${i % n}` })), mapping: autoMap(headers, rules), headers, rules }).checks.B3;
+  const wide = run(400);
+  assert.equal(wide.outcome, "fail");
+  assert.match(wide.detail, /400 distinct reasons, more than 60 for an agent to choose between/);
+  assert.equal(run(100).outcome, "warn");
+  // A small, evenly used set is still green, and says nothing about sprawl.
+  const tidy = run(20);
+  assert.equal(tidy.outcome, "pass");
+  assert.doesNotMatch(tidy.detail, /choose between/);
+});
