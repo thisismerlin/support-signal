@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { parseCSV, autoMap, mapColumns, headerVariants, runAudit, evalThreshold, nearDuplicate, collapseRows, readSummary, looksLikeSameFile, parseDate, dateOrderOf, looksLikeDate, twoDigitYearPivot, isClosedStatus, statusTrails, statusLabels, suggestStatusMeaning, hasZone, setStatusWords, parseTable, parseJSONTable, readHistory, historyGaps, sniffBytes } from "../src/engine.js";
+import { parseCSV, autoMap, mapColumns, headerVariants, runAudit, evalThreshold, nearDuplicate, collapseRows, readSummary, looksLikeSameFile, parseDate, dateOrderOf, looksLikeDate, twoDigitYearPivot, isClosedStatus, statusTrails, statusLabels, suggestStatusMeaning, hasZone, setStatusWords, parseTable, parseJSONTable, readHistory, historyGaps, sniffBytes, maxOf, minOf } from "../src/engine.js";
 
 const rules = JSON.parse(readFileSync(new URL("../dist/rules.json", import.meta.url)));
 const expected = JSON.parse(readFileSync(new URL("../data/expected.json", import.meta.url)));
@@ -2631,4 +2631,29 @@ test("sniffBytes names workbooks, PDFs and binary files, and passes text through
   assert.deepEqual(sniffBytes(new Uint8Array(0)), { kind: "text", encoding: "utf-8" });
   // A file named .csv that starts "PK" as text is still a CSV: only the full ZIP mark counts.
   assert.equal(sniffBytes(new TextEncoder().encode("PK,status\n1,Open")).kind, "text");
+});
+
+// ------------------------------------------------------------ large files
+// Math.max(...dates) threw RangeError somewhere past 100,000 values, so a year of
+// comment-level rows took the whole report down.
+test("maxOf and minOf take any length, and match the spread on short lists", () => {
+  const big = Array.from({ length: 300000 }, (_, i) => i);
+  assert.equal(maxOf(big), 299999);
+  assert.equal(minOf(big), 0);
+  assert.deepEqual([maxOf([3, 1, 2]), minOf([3, 1, 2])], [Math.max(3, 1, 2), Math.min(3, 1, 2)]);
+  assert.deepEqual([maxOf([]), minOf([])], [-Infinity, Infinity]);
+});
+
+// The spreads were over cases, not rows, so it is the case count that matters: a
+// comment export collapses first. 130,000 cases is past where V8 throws.
+test("a 130,000-case export runs to a report", () => {
+  const headers = ["case_id", "created_at", "closed_at", "status"];
+  const records = [];
+  for (let c = 0; c < 130000; c++) {
+    const day = `2026-${String(1 + (c % 12)).padStart(2, "0")}-${String(1 + (c % 28)).padStart(2, "0")}`;
+    records.push({ case_id: `C${c}`, created_at: `${day} 09:00`, closed_at: `${day} 17:00`, status: "Solved" });
+  }
+  const r = runAudit({ records, mapping: autoMap(headers, rules), headers, rules });
+  assert.equal(r.meta.cases, 130000);
+  assert.ok(r.checks.C1);
 });

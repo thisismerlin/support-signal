@@ -170,6 +170,13 @@ export function parseTable(text) {
   return { ...parseCSV(text), format: "csv" };
 }
 
+// Largest and smallest of a list, by loop. Math.max(...xs) passes every value as an
+// argument, and past roughly 100,000 values (a year of comment-level rows) the browser
+// throws RangeError and the report never appears. Empty gives -Infinity / Infinity,
+// the same as the spread did.
+export function maxOf(xs) { let m = -Infinity; for (const x of xs) if (x > m) m = x; return m; }
+export function minOf(xs) { let m = Infinity; for (const x of xs) if (x < m) m = x; return m; }
+
 // ---------- column mapping ----------
 // Real exports don't use our names. Matching is three steps: normalise a header into
 // a small set of plausible forms, score every field/header pair, then assign the best
@@ -990,7 +997,7 @@ function summariseLoad(L, U, rules) {
     comments: perCase.reduce((a, b) => a + b, 0),
     cases_with_comments: perCase.length,
     comments_per_case: perCase.length
-      ? { min: Math.min(...perCase), median: median(perCase), max: Math.max(...perCase) } : null,
+      ? { min: minOf(perCase), median: median(perCase), max: maxOf(perCase) } : null,
     comment_fields: L.comment_fields,
     conflicts: L.conflicts,
     // Cases with at least one disagreeing field, which is what C4 measures in a
@@ -1733,7 +1740,7 @@ export function runAudit({ records, mapping, headers = null, history = null, bot
 
   // AI6
   const dates = U.map((c) => c._created).filter((x) => x != null);
-  const months = dates.length ? Math.max(1, (Math.max(...dates) - Math.min(...dates)) / (30.44 * DAY)) : 1;
+  const months = dates.length ? Math.max(1, (maxOf(dates) - minOf(dates)) / (30.44 * DAY)) : 1;
   const ec = has("channel") ? U.filter((c) => /mail|chat/i.test(c.channel || "")).length : u;
   const perMonth = ec / months;
   const ai6Dates = dateHold("AI6");
@@ -2030,7 +2037,7 @@ function resolutionAudit({ bot, botRows, U, byIdKey, rules, basis, real, orders 
       contradicted_by[why]++;
       // Reopens and escalations happen at once, so they count in every window.
       const soonest = flags.reopened || flags.escalated
-        ? 0 : Math.min(...matched.filter((m) => m.as === "same_theme").map((m) => m.lag_days));
+        ? 0 : minOf(matched.filter((m) => m.as === "same_theme").map((m) => m.lag_days));
       for (const w of cumulative) if (soonest <= w.days) w.contradicted++;
     }
     // No conversation id, no case ids, no reason text. The rule is that nothing out of
@@ -2117,7 +2124,7 @@ function computeSignal(s, ctx) {
   } else if (s.id === "theme_movers") {
     const t = U.map((c) => c._created).filter((x) => x != null);
     const recentDays = P.recent_days ?? 91;
-    const end = Math.max(...t), start = Math.min(...t), cut = end - recentDays * DAY;
+    const end = maxOf(t), start = minOf(t), cut = end - recentDays * DAY;
     // How much export there is before the recent window. The wording used to say "the
     // nine months before" whatever the file covered. Too little before it and there is
     // nothing to compare the recent window with, which is not the same as no change.
@@ -2154,7 +2161,7 @@ function computeSignal(s, ctx) {
     out.rows = ctx.rowsOf("reason", big.slice(0, 4), (m) => [m.k, `${m.d > 0 ? "+" : ""}${(m.d * 100).toFixed(1)} pts`, plural(m.n, "case")]);
   } else if (s.id === "open_risk") {
     const p70 = quantile(closed.map((c) => c._days), 0.7);
-    const end = Math.max(...U.map((c) => c._created).filter((x) => x != null));
+    const end = maxOf(U.map((c) => c._created).filter((x) => x != null));
     const open = U.filter((c) => !c._isClosed && c._created != null);
     const old = open.filter((c) => (end - c._created) / DAY > p70);
     out.headline = `${old.length} of ${open.length} open cases`;
