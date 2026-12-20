@@ -294,6 +294,18 @@
   async function onCases() {
     const text = await readFile($("#file-cases"));
     if (!text) return;
+    // A second cases file starts clean. The date order chosen for the first export, the
+    // status meanings and its history and bot files used to carry over, so upload B was
+    // read with A's choices and A's change log, and nothing said so. History or bot
+    // files picked before the first cases file are kept: that order is normal.
+    const cleared = !!state.upload && !!(state.uploadHistory || state.uploadBot);
+    if (state.upload) {
+      state.uploadHistory = null; state.uploadBot = null;
+      for (const id of ["file-history", "file-bot"]) $("#" + id).value = "";
+      for (const id of ["history-status", "bot-status"]) { $("#" + id).textContent = ""; $("#" + id).classList.remove("status-warn"); }
+    }
+    state.dateOrder = {};
+    state.statusMeaning = {};
     state.upload = parseTable(text);
     if (state.upload.error) { $("#upload-status").textContent = state.upload.error; return; }
     // Values are passed too: a column no name matches can still be inferred from them.
@@ -302,7 +314,8 @@
     state.confidence = m.confidence;
     state.refused = m.refused || {};
     renderMapping();
-    $("#upload-status").textContent = `${state.upload.records.length.toLocaleString()} ${state.upload.format === "csv" ? "rows" : "records"}, ${state.upload.headers.length} columns read${readAs(state.upload)}. Check the mapping, then run.`;
+    $("#upload-status").textContent = `${state.upload.records.length.toLocaleString()} ${state.upload.format === "csv" ? "rows" : "records"}, ${state.upload.headers.length} columns read${readAs(state.upload)}. Check the mapping, then run.${
+      cleared ? " The history and bot files from the previous export were cleared; add them again if they belong to this one." : ""}`;
     renderRead();
   }
 
@@ -453,12 +466,14 @@
   // The date orders for the current mapping. Computed on demand rather than read off
   // the last render: the mapping table drew before "what was read" did, so the picker
   // the message tells the reader to use was not on the page at all.
-  let orderCache = null, orderKey = "";
+  // Keyed on the file too: two exports with the same column names map the same way,
+  // and the second was handed the first one's date orders.
+  let orderCache = null, orderKey = "", orderFile = null;
   function dateOrdersNow() {
     if (!state.upload) return {};
     const key = JSON.stringify([state.mapping, state.dateOrder]);
-    if (key !== orderKey) {
-      orderKey = key;
+    if (key !== orderKey || orderFile !== state.upload) {
+      orderKey = key; orderFile = state.upload;
       orderCache = dateOrders({ records: state.upload.records, map: state.mapping, rules: RULES,
         scope: "case", chosen: state.dateOrder });
     }
