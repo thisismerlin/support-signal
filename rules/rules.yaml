@@ -321,6 +321,18 @@ fields:
   # must never win that header, in either direction.
   bot_linked_cases:     { label: Linked cases, shape: id, file: bot, synonyms: [linked case ids, linked cases, linked case id, bot linked cases] }
 
+# Survey scores that arrive as words. Some exports carry the rating as "Good" or
+# "Bad" rather than a number, and the handoff signal and the low-CSAT driver flag read
+# it with Number(), so a whole column of answers read as "no responses". Words are
+# never turned into a number: good/bad is a two-point scale, and averaging it onto a
+# 1-5 one would invent precision. A survey that was sent and not answered is not a
+# response. Lower-case, matched on the whole value or its first word. Which vendors
+# export which words is unverified until seen in a real file.
+csat_text:
+  good: [good, satisfied, positive, happy, great]
+  bad: [bad, unsatisfied, dissatisfied, negative, unhappy, poor]
+  no_response: [offered, unoffered, "not offered", sent, pending, "no response"]
+
 # The change-history file's columns. The engine reads six keys from each change
 # record, and a real export names none of them that way: a file whose columns were
 # never recognised still had rows, so C2 passed on "history present" with nothing in

@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { parseCSV, autoMap, mapColumns, headerVariants, runAudit, evalThreshold, nearDuplicate, collapseRows, readSummary, looksLikeSameFile, parseDate, dateOrderOf, looksLikeDate, twoDigitYearPivot, isClosedStatus, statusTrails, statusLabels, suggestStatusMeaning, hasZone, setStatusWords, parseTable, parseJSONTable, readHistory, historyGaps, sniffBytes, maxOf, minOf } from "../src/engine.js";
+import { parseCSV, autoMap, mapColumns, headerVariants, runAudit, evalThreshold, nearDuplicate, collapseRows, readSummary, looksLikeSameFile, parseDate, dateOrderOf, looksLikeDate, twoDigitYearPivot, isClosedStatus, statusTrails, statusLabels, suggestStatusMeaning, hasZone, setStatusWords, parseTable, parseJSONTable, readHistory, historyGaps, sniffBytes, maxOf, minOf, csatValue, csatSummary, csatLow, csatUnanswered } from "../src/engine.js";
 
 const rules = JSON.parse(readFileSync(new URL("../dist/rules.json", import.meta.url)));
 const expected = JSON.parse(readFileSync(new URL("../data/expected.json", import.meta.url)));
@@ -2656,4 +2656,37 @@ test("a 130,000-case export runs to a report", () => {
   const r = runAudit({ records, mapping: autoMap(headers, rules), headers, rules });
   assert.equal(r.meta.cases, 130000);
   assert.ok(r.checks.C1);
+});
+
+// ------------------------------------------------------------ word CSAT scales
+// "Good" and "Bad" read with Number() were NaN, so the handoff rows said "no
+// responses" and the low-CSAT flag never fired on a column full of answers.
+test("csatValue reads numbers and words, and never turns a word into a number", () => {
+  assert.deepEqual(csatValue("4", rules), { num: 4 });
+  assert.deepEqual(csatValue("Good", rules), { text: "good" });
+  assert.deepEqual(csatValue("Bad, I'm unsatisfied", rules), { text: "bad" });
+  assert.deepEqual(csatValue("  GOOD ", rules), { text: "good" });
+  for (const v of ["", null, undefined, "offered", "Unoffered", "0", "meh"]) assert.equal(csatValue(v, rules), null, String(v));
+  assert.equal(csatLow("bad", rules), true);
+  assert.equal(csatLow("2", rules), true);
+  assert.equal(csatLow("good", rules), false);
+  assert.equal(csatLow("offered", rules), false);
+  assert.equal(csatUnanswered("Offered", rules), true);
+  assert.equal(csatUnanswered("meh", rules), false);
+});
+
+test("csatSummary gives a share rated good for words, an average for numbers, and refuses a mix", () => {
+  const cs = (vals) => vals.map((v) => ({ csat_score: v }));
+  assert.equal(csatSummary(cs(["good", "good", "bad", "offered"]), rules, 3), "66.7% rated good from 3 responses");
+  assert.equal(csatSummary(cs(["4", "5"]), rules, 2), "CSAT 4.50 from 2 responses");
+  assert.equal(csatSummary(cs(["good"]), rules, 30), "CSAT: too few responses to judge (1)");
+  assert.equal(csatSummary(cs(["offered", ""]), rules, 1), "CSAT: no responses");
+  assert.match(csatSummary(cs(["good", "4"]), rules, 1), /mix numbers and words, so they aren't combined/);
+});
+
+test("B8 counts word ratings as scores and a survey sent unanswered as none", () => {
+  const headers = ["case_id", "created_at", "closed_at", "status", "csat_score"];
+  const records = ["Good", "Bad", "offered", "offered"].map((v, i) => ({ case_id: `C${i}`, created_at: "2026-03-01 09:00", closed_at: "2026-03-02 09:00", status: "Solved", csat_score: v }));
+  const r = runAudit({ records, mapping: autoMap(headers, rules), headers, rules });
+  assert.equal(r.checks.B8.value, 0.5);
 });

@@ -177,6 +177,43 @@ export function parseTable(text) {
 export function maxOf(xs) { let m = -Infinity; for (const x of xs) if (x > m) m = x; return m; }
 export function minOf(xs) { let m = Infinity; for (const x of xs) if (x < m) m = x; return m; }
 
+// One survey answer, read as a number or as a word, never one turned into the other.
+// "Good" read with Number() was NaN and dropped, so a column of word ratings counted
+// as "no responses" and never fired the low-CSAT flag. Returns null for a blank, a
+// survey sent and not answered, or a word on no list.
+export function csatValue(v, rules) {
+  if (v === undefined || v === null) return null;
+  const t = String(v).trim().toLowerCase().replace(/\s+/g, " ");
+  if (!t) return null;
+  const n = Number(t);
+  if (Number.isFinite(n)) return n >= 1 ? { num: n } : null;
+  const ct = (rules && rules.csat_text) || {};
+  const first = t.split(/[^\p{L}]+/u)[0];
+  if ((ct.no_response || []).includes(t)) return null;
+  for (const k of ["good", "bad"]) if ((ct[k] || []).includes(t) || (ct[k] || []).includes(first)) return { text: k };
+  return null;
+}
+// What a set of cases says about satisfaction, for the handoff rows. Numbers average,
+// words give a share rated good, and a mix of the two is said to be one, not combined.
+export function csatSummary(cases, rules, minN) {
+  const vals = cases.map((c) => csatValue(c.csat_score, rules)).filter(Boolean);
+  const nums = vals.filter((x) => x.num != null), words = vals.filter((x) => x.text);
+  if (!vals.length) return "CSAT: no responses";
+  if (nums.length && words.length) return `CSAT: ${vals.length.toLocaleString()} responses mix numbers and words, so they aren't combined`;
+  if (vals.length < minN) return `CSAT: too few responses to ${words.length ? "judge" : "average"} (${vals.length.toLocaleString()})`;
+  if (words.length) {
+    const good = words.filter((x) => x.text === "good").length;
+    return `${((good / words.length) * 100).toFixed(1)}% rated good from ${words.length.toLocaleString()} responses`;
+  }
+  return `CSAT ${(nums.reduce((p, q) => p + q.num, 0) / nums.length).toFixed(2)} from ${nums.length.toLocaleString()} responses`;
+}
+// A survey sent and not answered. Any other value is a response, even on a scale the
+// lists don't know, so coverage is not cut by a word nobody listed.
+export const csatUnanswered = (v, rules) => (((rules && rules.csat_text) || {}).no_response || [])
+  .includes(String(v ?? "").trim().toLowerCase().replace(/\s+/g, " "));
+// Low is 1 or 2 on a number scale, or rated bad.
+export const csatLow = (v, rules) => { const x = csatValue(v, rules); return !!x && (x.text === "bad" || (x.num != null && x.num <= 2)); };
+
 // ---------- column mapping ----------
 // Real exports don't use our names. Matching is three steps: normalise a header into
 // a small set of plausible forms, score every field/header pair, then assign the best
@@ -1645,7 +1682,8 @@ export function runAudit({ records, mapping, headers = null, history = null, bot
   const closedU = U.filter((c) => c._isClosed);
   if (!has("csat_score")) set("B8", "not_in_export", null, "No survey", "No survey score column.");
   else {
-    const cov = closedU.length ? closedU.filter((c) => real(c.csat_score)).length / closedU.length : 0;
+    // A survey sent and not answered ("offered") is not a score, and was counted as one.
+    const cov = closedU.length ? closedU.filter((c) => real(c.csat_score) && !csatUnanswered(c.csat_score, rules)).length / closedU.length : 0;
     set("B8", evalThreshold(cov, checkDef.B8.threshold), cov, pct(cov), `${pct(cov)} of closed cases carry a survey score. Satisfied customers respond more, so treat averages as flattering.`);
   }
 
@@ -2112,12 +2150,7 @@ function computeSignal(s, ctx) {
     // that may rest on three surveys. The count is always shown, and below the
     // evidence floor the average is withheld rather than printed with a warning.
     const minN = (ctx.rules.evidence_floor || {}).min_cases ?? 30;
-    const cs = (a) => {
-      const v = a.map((c) => Number(c.csat_score)).filter((x) => x >= 1);
-      if (!v.length) return "CSAT: no responses";
-      if (v.length < minN) return `CSAT: too few responses to average (${v.length.toLocaleString()})`;
-      return `CSAT ${(v.reduce((p, q) => p + q, 0) / v.length).toFixed(2)} from ${v.length.toLocaleString()} responses`;
-    };
+    const cs = (a) => csatSummary(a, ctx.rules, minN);
     out.headline = `${median(handed.map((c) => c._days))?.toFixed(1)} vs ${median(held.map((c) => c._days))?.toFixed(1)} days`;
     out.detail = "Median days to resolve, handed on versus held.";
     out.rows = [["Held by one owner", `${median(held.map((c) => c._days))?.toFixed(1)} days`, cs(held)], ["Handed on", `${median(handed.map((c) => c._days))?.toFixed(1)} days`, cs(handed)]];
@@ -2218,7 +2251,7 @@ export function computeDrivers({ U, has, real, rules = {}, cautions = [] }) {
     // Reads the comment text as well, through the same accessor the text checks use.
     { id: "billing", label: "Any billing or invoice case", reads: ["comment_text"],
       fn: any((c) => /bill|invoice/i.test(`${c.reason} ${c.subject} ${c._commentText}`)) },
-    { id: "lowcsat", label: "Any CSAT of 1 or 2", fn: any((c) => Number(c.csat_score) >= 1 && Number(c.csat_score) <= 2), need: "csat_score" },
+    { id: "lowcsat", label: "Any CSAT of 1 or 2, or rated bad", fn: any((c) => csatLow(c.csat_score, rules)), need: "csat_score" },
     { id: "reopen", label: "Any reopened case", fn: any((c) => Number(c.reopen_count) > 0), need: "reopen_count" },
     { id: "slow", label: "Any case open 30+ days", fn: any((c) => c._days != null && c._days > 30) },
     { id: "eng", label: "Any case routed to engineering", fn: any((c) => /engineer/i.test(c.group || "") || c._toEng), need: "group" },

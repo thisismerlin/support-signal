@@ -232,6 +232,17 @@ HISTORY_KEYS = {"case_id", "changed_at", "field", "new_value", "old_value", "cha
 hc = r.get("history_columns") or {}
 errs += [f"history_columns is missing {k}" for k in sorted(HISTORY_KEYS - set(hc))]
 errs += [f"history_columns.{k} is not a key the engine reads" for k in sorted(set(hc) - HISTORY_KEYS)]
+# Read by name in the engine; a missing list would quietly turn every word score back
+# into "no responses".
+ct = r.get("csat_text") or {}
+for key in ("good", "bad", "no_response"):
+    words = ct.get(key)
+    if not isinstance(words, list) or not words:
+        errs.append(f"csat_text.{key} must be a non-empty list")
+    else:
+        errs += [f"csat_text.{key} {w!r} is not lower case" for w in words if not isinstance(w, str) or w != w.lower()]
+if ct and set(ct.get("good", [])) & set(ct.get("bad", [])):
+    errs.append("csat_text: a word is both good and bad")
 # One version number, kept in rules.yaml. package.json has to carry a version of its
 # own because npm insists, so it is checked against this one here rather than trusted
 # to be bumped by hand alongside it, which is how the two came to disagree.
