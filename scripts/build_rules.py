@@ -251,6 +251,13 @@ if not (isinstance(sp.get("pass"), (int, float)) and isinstance(sp.get("warn"), 
     errs.append("B3.sprawl needs dir: lower, pass and warn")
 elif sp.get("provisional") is not True:
     errs.append("B3.sprawl must be marked provisional: it is not calibrated")
+b12 = next((c for c in r["checks"] if c["id"] == "B12"), {})
+ov = b12.get("overload") or {}
+for k in ("min_cases_per_reason", "min_reasons", "spread_factor"):
+    if not isinstance(ov.get(k), (int, float)) or ov.get(k) <= 0:
+        errs.append(f"B12.overload.{k} must be a positive number")
+if ov and ov.get("provisional") is not True:
+    errs.append("B12.overload must be marked provisional: it is not calibrated")
 # One version number, kept in rules.yaml. package.json has to carry a version of its
 # own because npm insists, so it is checked against this one here rather than trusted
 # to be bumped by hand alongside it, which is how the two came to disagree.

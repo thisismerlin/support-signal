@@ -478,6 +478,29 @@ checks:
     fix: Merge near-duplicates, retire rarely used values, and keep each level to a handful of options.
     refs: [supportbench-taxonomy, xebia-contact-reasons]
 
+  - id: B12
+    band: B
+    dimension: consistency
+    requires_values: [reason]   # judges what the reasons hold, so it needs enough of them
+    requires_category: [reason]
+    requires_dates: [created_at, closed_at]
+    reads_fields: [reason, created_at, closed_at]
+    title: Each reason holds one kind of problem
+    failure_title: Some reasons hold several kinds of problem
+    warn_title: Some reasons may hold several kinds of problem
+    too_few_title: Reasons can't be compared yet
+    metric: Reasons whose resolve times spread far wider than the typical reason's (green none, amber any). Share of judged cases they hold
+    why: A reason that covers a two-minute password reset and a two-week bug is two problems with one name. Reporting, routing and any AI trained on that reason learn the average of both, which describes neither.
+    fix: Sample cases from each flagged reason and split it by what the customer needed. Check the long ones first.
+    refs: []
+    # A reason is compared only with enough closed cases of its own, and only against
+    # the other reasons in the same export: resolve time varies by product and team,
+    # so the yardstick is this export's typical reason, never an outside figure. The
+    # spread is the middle half of resolve times, measured on a log scale so "2 hours
+    # to 6 hours" and "2 days to 6 days" count as the same spread. Never red: a wide
+    # spread is a reason to look, not proof, and some problems really do vary.
+    overload: { min_cases_per_reason: 30, min_reasons: 3, spread_factor: 1.5, provisional: true }
+
   - id: B4
     band: B
     dimension: consistency
@@ -747,7 +770,7 @@ uses:
   - id: ai
     title: AI self-help readiness
     required: [AI1, AI2, AI4]
-    optional: [AI3, AI5, AI6, B2, B3]
+    optional: [AI3, AI5, AI6, B2, B3, B12]
   - id: resolution_audit
     title: Bot resolution audit
     required: [B11]
