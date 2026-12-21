@@ -18,9 +18,9 @@
 # SHA, stamped into dist by the deploy workflow -- a commit cannot contain its own SHA,
 # so it is not committed, and an unstamped build says so rather than lying.
 meta:
-  version: 0.14.0
+  version: 0.15.0
   status: draft
-  updated: 2026-12-10
+  updated: 2026-12-20
   outcomes:
     pass: { label: Green, text: The data supports this. }
     warn: { label: Amber, text: Usable with care. The reason says what to watch. }
@@ -106,6 +106,70 @@ date_order:
   unreadable: "{field} is mapped to \u201c{column}\u201d, where only {readable} of {values} non-blank values parse as a date, in any format this reads. The rest are not dates it recognises, so the checks that need them are held back rather than given a column of gaps. An unreadable value is not a missing one, and reporting it as missing is what this replaces."
   inferred: "{field} is mapped to \u201c{column}\u201d, where nothing settles the order on its own, so it is read the same way as {from}, which the file does settle. Change it in the mapping table if that is wrong."
   mixed: "{field} is mapped to \u201c{column}\u201d, which holds both orders: some values are only valid read day-first and others only month-first. That is two date formats in one column rather than one order to choose, so it needs fixing in the export before these dates can be read."
+
+# Which status words mean a case is closed, and which words turn that round. The list
+# was English only and lived in the engine, so "Gelöst", "Fermé" and "Rezolvat" all
+# read as open: every closed case in a German, French or Romanian export came back as
+# a contradiction between its status and its close date.
+#
+# Whole words, lower case, matched after splitting the status on anything that is not
+# a letter or a digit. A negation only counts directly before a closed word (or with
+# one filler word between), so "Closed - no response" stays closed and "Nicht gelöst"
+# does not. PROVISIONAL and certainly incomplete: a status in a language not listed
+# here reads as open, and the fix is a word added to this list, not a code change.
+status_words:
+  provisional: true
+  closed:
+    # English
+    - solved
+    - closed
+    - resolved
+    - done
+    - complete
+    - completed
+    # German
+    - gelöst
+    - geschlossen
+    - erledigt
+    - abgeschlossen
+    # French
+    - fermé
+    - fermée
+    - résolu
+    - résolue
+    - clôturé
+    - clôturée
+    - terminé
+    - terminée
+    # Dutch
+    - gesloten
+    - opgelost
+    - afgehandeld
+    - voltooid
+    # Romanian
+    - închis
+    - închisă
+    - rezolvat
+    - rezolvată
+    - finalizat
+    - finalizată
+    # Spanish
+    - cerrado
+    - cerrada
+    - resuelto
+    - resuelta
+    # Italian
+    - chiuso
+    - chiusa
+    - risolto
+    - risolta
+    # Portuguese
+    - fechado
+    - fechada
+    - resolvido
+    - resolvida
+  negations: [not, never, "no", nicht, nie, non, pas, niet, nooit, nu, não]
+  fillers: [yet, longer, noch, encore, nog, încă, todavía, ancora, ainda]
 
 placeholders: ["", "n/a", "na", "none", "null", "-", "--", "tbc", "tbd", "unknown", "other", "general", "misc", "miscellaneous", "not set", "(blank)"]
 junk_text: ["help", "urgent", "question", "issue", "problem", "re:", "fw:", "hi", "hello", "support", "asap", "query"]
@@ -257,6 +321,36 @@ fields:
   # must never win that header, in either direction.
   bot_linked_cases:     { label: Linked cases, shape: id, file: bot, synonyms: [linked case ids, linked cases, linked case id, bot linked cases] }
 
+# Survey scores that arrive as words. Some exports carry the rating as "Good" or
+# "Bad" rather than a number, and the handoff signal and the low-CSAT driver flag read
+# it with Number(), so a whole column of answers read as "no responses". Words are
+# never turned into a number: good/bad is a two-point scale, and averaging it onto a
+# 1-5 one would invent precision. A survey that was sent and not answered is not a
+# response. Lower-case, matched on the whole value or its first word. Which vendors
+# export which words is unverified until seen in a real file.
+csat_text:
+  good: [good, satisfied, positive, happy, great]
+  bad: [bad, unsatisfied, dissatisfied, negative, unhappy, poor]
+  no_response: [offered, unoffered, "not offered", sent, pending, "no response"]
+
+# The change-history file's columns. The engine reads six keys from each change
+# record, and a real export names none of them that way: a file whose columns were
+# never recognised still had rows, so C2 passed on "history present" with nothing in
+# it counted. Each upload is renamed to these keys first, and a log missing a required
+# one is held back as needing a human rather than passed.
+# The vendor names below were recalled from vendor documentation, not read from the
+# page while writing this: unverified until seen in a real file.
+#   Salesforce Case History: CaseId, Field, OldValue, NewValue, CreatedDate, CreatedById
+#   Zendesk ticket audits:   ticket_id, field_name, previous_value, value, created_at, author_id
+#   Jira changelog:          issue key, field, fromString, toString, created, author
+history_columns:
+  case_id:    { required: true,  synonyms: [case id, ticket id, issue key, issue id, caseid, parent id, ticket, case] }
+  changed_at: { required: true,  synonyms: [changed at, change date, changed date, created date, created at, created, timestamp, date, edit date] }
+  field:      { required: true,  synonyms: [field, field name, field changed] }
+  new_value:  { required: true,  synonyms: [new value, to string, to, value, newvalue] }
+  old_value:  { required: false, synonyms: [old value, previous value, from string, from, oldvalue] }
+  changed_by: { required: false, synonyms: [changed by, author, author id, created by id, created by, updated by, actor] }
+
 checks:
   - id: C1
     band: C
@@ -276,7 +370,7 @@ checks:
     reads_fields: [owner_changes, group_changes, reopen_count]
     title: Case history is available
     failure_title: Only a final-state snapshot
-    metric: History file present (green), count columns only (amber), neither (not in export)
+    metric: History file present with its columns recognised (green), present but unreadable (needs a human), count columns only (amber), neither (not in export)
     why: Without history you can't see transfers, reopens or how long cases sat with each team. Standard CSV exports usually leave it out.
     fix: In Zendesk, add ticket metrics fields or pull ticket audits through the API. In Salesforce, turn on field history for Owner and Status and export Case History.
     refs: [zendesk-exports, freshdesk-export, zendesk-ticket-metrics]
@@ -785,6 +879,15 @@ resolution_audit:
     # landed in it as "not contradicted", which is the one answer it cannot be.
     escalation_within_minutes: 60
     normalise_reasons: true            # same-theme matching must fold near-duplicate reasons ("Login Issues", "Single sign-on") to their base theme, or real returns are missed
+  # The audit measures minutes between a bot conversation ending and a case opening,
+  # across two files. If one file's times say their zone and the other's don't, that
+  # gap is out by however far the unzoned file's clock sits from UTC, and the
+  # escalation window is the first thing to go wrong. Said beside the result.
+  clock_caution: >-
+    The bot file's times say which time zone they are in and the case file's do not,
+    or the other way round. Times with a zone were converted to UTC; the others are
+    read as written. Any gap measured between the two files may be out by the
+    difference, so treat the escalation count with care until both files carry a zone.
   disclaimer: >-
     "Not contradicted" means silence, not success. It records only that no
     follow-up case appeared in the window: the customer may have given up, gone

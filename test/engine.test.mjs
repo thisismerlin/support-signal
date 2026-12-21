@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { parseCSV, autoMap, mapColumns, headerVariants, runAudit, evalThreshold, nearDuplicate, collapseRows, readSummary, looksLikeSameFile, parseDate, dateOrderOf, looksLikeDate, twoDigitYearPivot, isClosedStatus, statusTrails, statusLabels, suggestStatusMeaning } from "../src/engine.js";
+import { parseCSV, autoMap, mapColumns, headerVariants, runAudit, evalThreshold, nearDuplicate, collapseRows, readSummary, looksLikeSameFile, parseDate, dateOrderOf, looksLikeDate, twoDigitYearPivot, isClosedStatus, statusTrails, statusLabels, suggestStatusMeaning, hasZone, setStatusWords, parseTable, parseJSONTable, readHistory, historyGaps, sniffBytes, maxOf, minOf, csatValue, csatSummary, csatLow, csatUnanswered } from "../src/engine.js";
 
 const rules = JSON.parse(readFileSync(new URL("../dist/rules.json", import.meta.url)));
 const expected = JSON.parse(readFileSync(new URL("../data/expected.json", import.meta.url)));
@@ -2400,4 +2400,293 @@ test("status labels are not listed when the status column holds prose", () => {
 test("statusTrails and statusLabels: both sides of a change count, once per case", () => {
   const t = statusTrails([ch("A", "2026-03-01 10:00", "New", "Open"), ch("A", "2026-03-02 10:00", "Open", "Solved"), ch("B", "2026-03-01 10:00", "Open", "Solved")]);
   assert.deepEqual(statusLabels(t), [{ label: "Open", cases: 2 }, { label: "Solved", cases: 2 }, { label: "New", cases: 1 }]);
+});
+
+// ------------------------------------------------------------ zones, epochs, clocks
+// An API export says which zone its clock is in, and the offset was ignored: 10:00Z
+// and 10:00+05:30 read as the same moment.
+const isoZ = (v, o) => { const t = parseDate(v, o); return t == null ? null : new Date(t).toISOString(); };
+test("a time zone offset moves the moment, and no offset leaves it as written", () => {
+  assert.equal(isoZ("2026-03-01T10:00:00Z"), "2026-03-01T10:00:00.000Z");
+  assert.equal(isoZ("2026-03-01T10:00:00+05:30"), "2026-03-01T04:30:00.000Z");
+  assert.equal(isoZ("2026-03-01 10:00:00 -0500"), "2026-03-01T15:00:00.000Z");
+  assert.equal(isoZ("2026-03-01T10:00:00.123456+00:00"), "2026-03-01T10:00:00.000Z");
+  assert.equal(isoZ("2026-03-01T10:00:00"), "2026-03-01T10:00:00.000Z");
+  assert.equal(isoZ("01/03/2026 10:00 PM +01:00", "day_first"), "2026-03-01T21:00:00.000Z");
+  // An offset no clock uses is not an offset.
+  assert.equal(isoZ("2026-03-01T10:00:00+25:00"), "2026-03-01T10:00:00.000Z");
+});
+
+test("hasZone tells a value that names its zone from one that does not", () => {
+  for (const v of ["2026-03-01T10:00:00Z", "2026-03-01T10:00:00+05:30", "2026-03-01 10:00 UTC", "1772359200"]) assert.equal(hasZone(v), true, v);
+  for (const v of ["2026-03-01T10:00:00", "2026-03-01", "01/03/2026 10:00", "Mar 1, 2026 10:00 AM", ""]) assert.equal(hasZone(v), false, v);
+});
+
+test("seconds and milliseconds since 1970 are read, within this century only", () => {
+  assert.equal(isoZ("1772359200"), "2026-03-01T10:00:00.000Z");
+  assert.equal(isoZ("1772359200000"), "2026-03-01T10:00:00.000Z");
+  assert.equal(isoZ("17723592"), null, "eight digits is not a moment");
+  assert.equal(isoZ("0000000001"), null, "1970 is an ID, not a support case");
+  assert.equal(isoZ("9999999999"), null, "the year 2286 is an ID too");
+});
+
+test("a column of ten-digit numbers is never guessed to be dates", () => {
+  assert.equal(looksLikeDate("1772359200"), false);
+  const headers = ["case_id", "created_at", "closed_at", "status", "ticket_number"];
+  const records = Array.from({ length: 40 }, (_, i) => ({ case_id: `C${i}`, created_at: "2026-01-05", closed_at: "2026-01-06", status: "Closed", ticket_number: String(1772359200 + i) }));
+  const { map } = mapColumns({ headers, rules, records });
+  for (const [k, h] of Object.entries(map)) if (h === "ticket_number") assert.notEqual(rules.fields[k].shape, "date", `${k} took the ticket numbers`);
+});
+
+test("a time after a named month is kept, not dropped to midnight", () => {
+  assert.equal(isoZ("Mar 1, 2026 10:00 AM"), "2026-03-01T10:00:00.000Z");
+  assert.equal(isoZ("1 March 2026 14:30"), "2026-03-01T14:30:00.000Z");
+  assert.equal(isoZ("March 1, 2026 11:15 PM"), "2026-03-01T23:15:00.000Z");
+  assert.equal(isoZ("March 1, 2026"), "2026-03-01T00:00:00.000Z");
+});
+
+test("the report counts how many values in each date column name a zone", () => {
+  const rows = Array.from({ length: 40 }, (_, i) => ({ case_id: `Z${i}`, created_at: "2026-01-05T09:00:00Z", closed_at: "2026-01-06 09:00", status: "Closed" }));
+  const headers = ["case_id", "created_at", "closed_at", "status"];
+  const r = runAudit({ records: rows, mapping: autoMap(headers, rules), headers, rules });
+  assert.equal(r.load.date_order.created_at.with_zone, 40);
+  assert.equal(r.load.date_order.closed_at.with_zone, 0);
+});
+
+// The audit measures minutes between two files. One in UTC and one in local time and
+// the escalation window is wrong on every row, with nothing on the page to say so.
+test("the audit says when its two files' clocks cannot be compared", () => {
+  const same = audit("history", botFile(BOT_FILES.with_history)).report.resolution_audit;
+  assert.equal(same.clock.comparable, true);
+  assert.equal(same.clock_caution, undefined);
+
+  const b = botFile(BOT_FILES.with_history);
+  const zoned = { ...b, records: b.records.map((r) => ({ ...r, [b.mapping.bot_started_at]: `${r[b.mapping.bot_started_at]} +00:00`, [b.mapping.bot_ended_at]: `${r[b.mapping.bot_ended_at]} +00:00` })) };
+  const mixed = audit("history", zoned).report.resolution_audit;
+  assert.deepEqual([mixed.clock.bot, mixed.clock.cases, mixed.clock.comparable], ["zoned", "unzoned", false]);
+  assert.match(mixed.clock_caution, /time zone/);
+  // +00:00 changes no moment, so the verdicts themselves must not move.
+  assert.deepEqual(mixed.buckets, same.buckets);
+});
+
+// ------------------------------------------------------ closed, in other languages
+// The closed words were English and lived in the engine. A German, French or Romanian
+// export had no closed cases, and every one with a close date read as a contradiction.
+test("a closed status is recognised in the languages the rules list", () => {
+  setStatusWords(rules.status_words);
+  for (const s of ["Gelöst", "Geschlossen", "Erledigt", "Fermé", "Résolu", "Clôturée", "Gesloten", "Opgelost", "Închis", "Rezolvat", "Cerrado", "Resuelto", "Chiuso", "Fechado",
+    "Ticket fermé", "GELÖST", "Fermé - sans réponse"])
+    assert.equal(isClosedStatus(s), true, s);
+  for (const s of ["Nicht gelöst", "Noch nicht gelöst", "Ungelöst", "Non résolu", "Pas encore fermé", "Niet opgelost", "Nerezolvat", "No resuelto", "Não resolvido",
+    "Offen", "En cours", "In behandeling", "Deschis", "Abierto"])
+    assert.equal(isClosedStatus(s), false, s);
+  // The English cases the first fix settled still hold.
+  for (const s of ["Closed - not resolved", "Closed - no response", "auto-closed", "Closed_Won"]) assert.equal(isClosedStatus(s), true, s);
+  for (const s of ["Unresolved", "Incomplete", "Not yet closed", "No longer resolved", "not_done"]) assert.equal(isClosedStatus(s), false, s);
+});
+
+test("a French export's closed cases are not reported as contradictions", () => {
+  const rows = [];
+  for (let i = 0; i < 40; i++) rows.push({ case_id: `F-${i}`, created_at: "2026-01-05", closed_at: "2026-01-07", status: i % 2 ? "Fermé" : "Résolu" });
+  for (let i = 0; i < 40; i++) rows.push({ case_id: `O-${i}`, created_at: "2026-01-05", closed_at: "", status: "En cours" });
+  const headers = ["case_id", "created_at", "closed_at", "status"];
+  const r = runAudit({ records: rows, mapping: autoMap(headers, rules), headers, rules });
+  assert.equal(r.checks.B4.outcome, "pass", r.checks.B4.detail);
+});
+
+test("without the rules' list the engine still reads English", () => {
+  setStatusWords(null);
+  assert.equal(isClosedStatus("Closed"), true);
+  assert.equal(isClosedStatus("Gelöst"), false);
+  setStatusWords(rules.status_words);
+});
+
+// ------------------------------------------------------------------ reading JSON
+// Most AI agent vendors export conversations as JSON from an API. The page took CSV
+// only, so those files could not be opened. Every value below is invented; the shapes
+// follow what vendors document (nested objects, lists of objects, JSON inside a string).
+test("a JSON export reads to the same verdicts as its CSV twin", () => {
+  const csv = load(FILES.snapshot);
+  const want = runAudit({ records: csv.records, mapping: autoMap(csv.headers, rules), headers: csv.headers, rules });
+  for (const text of [JSON.stringify(csv.records), csv.records.map((r) => JSON.stringify(r)).join("\n"), JSON.stringify({ meta: { page: 1 }, data: csv.records })]) {
+    const got = parseTable(text);
+    assert.deepEqual(got.headers, csv.headers);
+    assert.deepEqual(got.records, csv.records);
+    const rep = runAudit({ records: got.records, mapping: autoMap(got.headers, rules), headers: got.headers, rules });
+    for (const id of Object.keys(want.checks)) assert.equal(rep.checks[id].outcome, want.checks[id].outcome, id);
+  }
+});
+
+test("the format and the list that was read are named", () => {
+  assert.equal(parseTable("a,b\n1,2\n").format, "csv");
+  assert.equal(parseTable('[{"a":1}]').format, "json");
+  assert.equal(parseTable('{"a":1}\n{"a":2}\n').format, "jsonl");
+  const wrapped = parseTable(JSON.stringify({ pages: { next: null }, conversations: [{ id: "c1" }, { id: "c2" }], teams: [{ id: "t1" }] }));
+  assert.equal(wrapped.json_path, "conversations", "the longest list of records is the one read");
+  assert.equal(wrapped.records.length, 2);
+});
+
+test("nested fields become columns named by their path", () => {
+  const got = parseJSONTable(JSON.stringify([{
+    id: "conv-1", created_at: 1772359200,
+    ai_agent: { resolution_state: "assumed_resolution", rating: 4, rating_remark: null },
+    contacts: { contacts: [{ id: "contact-9", external_id: "ext-9" }, { id: "contact-10" }] },
+    labels: ["billing", "vip", null],
+    session: JSON.stringify({ satisfactionScore: -1, email: null }),
+    note: "{not json, just text}",
+  }, { id: "conv-2", ai_agent: null }]));
+  const r = got.records[0];
+  assert.equal(r["ai_agent.resolution_state"], "assumed_resolution");
+  assert.equal(r["ai_agent.rating"], "4");
+  assert.equal(r["ai_agent.rating_remark"], "");
+  assert.equal(r["contacts.contacts.count"], "2");
+  assert.equal(r["contacts.contacts.0.id"], "contact-9");
+  assert.equal(r.labels, "billing; vip");
+  assert.equal(r["session.satisfactionScore"], "-1", "JSON carried inside a string is opened");
+  assert.equal(r["session.email"], "");
+  assert.equal(r.note, "{not json, just text}", "text that merely starts with a brace is left alone");
+  // A record that lacks a field still has the column, empty.
+  assert.equal(got.records[1]["ai_agent.resolution_state"], "");
+  assert.deepEqual(Object.keys(got.records[1]), got.headers);
+  assert.equal(parseDate(r.created_at), Date.UTC(2026, 2, 1, 10));
+});
+
+test("flattened names still map to the fields they describe", () => {
+  const rows = Array.from({ length: 40 }, (_, i) => ({ conversation: { id: `B${i}`, started_at: "2026-01-05T09:00:00Z", ended_at: "2026-01-05T09:05:00Z" }, intent: i % 2 ? "Login" : "Billing", account: { id: `A${i}` } }));
+  const t = parseTable(JSON.stringify(rows));
+  const { map } = mapColumns({ headers: t.headers, rules, scope: "bot", records: t.records });
+  assert.equal(map.bot_conversation_id, "conversation.id");
+  assert.equal(map.bot_started_at, "conversation.started_at");
+  assert.equal(map.bot_ended_at, "conversation.ended_at");
+  assert.equal(map.bot_intent, "intent");
+  assert.equal(map.account_id, "account.id");
+});
+
+test("JSON that cannot be read says so and returns nothing to judge", () => {
+  const bad = parseTable('[{"a": 1}, {"a": ');
+  assert.match(bad.error, /could not be read/);
+  assert.deepEqual([bad.headers, bad.records], [[], []]);
+  // A lone object is one record, and an empty list is an empty table, not an error.
+  assert.equal(parseTable('{"a": 1, "b": {"c": 2}}').records.length, 1);
+  assert.deepEqual(parseTable("[]").records, []);
+});
+
+// ------------------------------------------------------------ history columns
+// A real change log names its columns its own way. Passed through as it came, every
+// key the engine reads was undefined and C2 still passed on "history present".
+test("readHistory renames vendor change-log columns to the keys the checks read", () => {
+  const sf = readHistory({ headers: ["CaseId", "Field", "OldValue", "NewValue", "CreatedDate", "CreatedById"],
+    records: [{ CaseId: "A", Field: "Owner", OldValue: "x", NewValue: "y", CreatedDate: "2026-03-01 10:00", CreatedById: "u1" }], rules });
+  assert.deepEqual(sf.missing, []);
+  assert.deepEqual(sf.records[0], { case_id: "A", changed_at: "2026-03-01 10:00", field: "Owner", new_value: "y", old_value: "x", changed_by: "u1" });
+  const zd = readHistory({ headers: ["ticket_id", "field_name", "previous_value", "value", "created_at", "author_id"],
+    records: [{ ticket_id: "7", field_name: "status", previous_value: "open", value: "solved", created_at: "2026-03-01", author_id: "9" }], rules });
+  assert.deepEqual(zd.missing, []);
+  assert.equal(zd.records[0].new_value, "solved");
+  assert.equal(zd.records[0].old_value, "open");
+  assert.equal(zd.records[0].changed_by, "9");
+  // The demo's own names are the keys, and must come through untouched.
+  const own = readHistory({ headers: ["case_id", "changed_at", "field", "old_value", "new_value"],
+    records: [{ case_id: "A", changed_at: "t", field: "f", old_value: "o", new_value: "n" }], rules });
+  assert.deepEqual(own.records[0], { case_id: "A", changed_at: "t", field: "f", new_value: "n", old_value: "o" });
+});
+
+test("readHistory names the required columns it could not find, and a loose overlap is not a match", () => {
+  const r = readHistory({ headers: ["Ticket", "Created by", "Thing", "Stuff"], records: [{ Ticket: "A", "Created by": "u", Thing: 1, Stuff: 2 }], rules });
+  assert.deepEqual(r.missing, ["changed_at", "field", "new_value"]);
+  assert.equal(r.map.changed_by, "Created by");
+});
+
+test("C2 needs a human, not a pass, when the change log's columns weren't recognised", () => {
+  const cases = tisCases([["A", "Solved"], ["B", "Solved"]]);
+  const raw = [{ CaseRef: "A", When: "2026-03-01 10:00", What: "Owner", Was: "x", Now: "y" }];
+  const r = runAudit({ records: cases.records, mapping: autoMap(cases.headers, rules), headers: cases.headers, history: raw, rules });
+  assert.equal(r.checks.C2.outcome, "needs_human");
+  assert.match(r.checks.C2.detail, /1 change records loaded, but no column was recognised as the case ID/);
+  // Set aside, not counted: C3 measures no log rather than an empty one.
+  assert.equal(r.checks.C3.outcome, "not_in_export");
+  assert.equal(r.meta.history_rows, 1);
+  assert.deepEqual(historyGaps(raw, rules), ["case_id", "changed_at", "field", "new_value"]);
+  // The same log, renamed, passes.
+  const ok = readHistory({ records: [{ CaseId: "A", CreatedDate: "2026-03-01 10:00", Field: "Owner", OldValue: "x", NewValue: "y" }], rules });
+  const r2 = runAudit({ records: cases.records, mapping: autoMap(cases.headers, rules), headers: cases.headers, history: ok.records, rules });
+  assert.equal(r2.checks.C2.outcome, "pass");
+});
+
+// ------------------------------------------------------------ what a file is
+// A workbook picked by mistake was decoded as UTF-8 and offered as a row of garbage
+// headers to map. It is now named from its first bytes, before any decoding.
+test("sniffBytes names workbooks, PDFs and binary files, and passes text through", () => {
+  const u8 = (...a) => new Uint8Array(a);
+  assert.equal(sniffBytes(u8(0x50, 0x4b, 0x03, 0x04, 0x14)).kind, "xlsx");
+  assert.match(sniffBytes(u8(0x50, 0x4b, 0x03, 0x04)).error, /Excel workbook \(\.xlsx\).*Save it .* as CSV/);
+  assert.equal(sniffBytes(u8(0xd0, 0xcf, 0x11, 0xe0, 0xa1)).kind, "xls");
+  assert.equal(sniffBytes(u8(0x25, 0x50, 0x44, 0x46, 0x2d)).kind, "pdf");
+  assert.equal(sniffBytes(u8(0x61, 0x00, 0x62)).kind, "binary");
+  // Excel's "Unicode text" is UTF-16 with a byte-order mark, and its NULs are not binary.
+  assert.deepEqual(sniffBytes(u8(0xff, 0xfe, 0x61, 0x00)), { kind: "text", encoding: "utf-16le" });
+  assert.deepEqual(sniffBytes(u8(0xfe, 0xff, 0x00, 0x61)), { kind: "text", encoding: "utf-16be" });
+  const csv = new TextEncoder().encode("case_id,status\nA,Open\n");
+  assert.deepEqual(sniffBytes(csv), { kind: "text", encoding: "utf-8" });
+  assert.deepEqual(sniffBytes(new Uint8Array(0)), { kind: "text", encoding: "utf-8" });
+  // A file named .csv that starts "PK" as text is still a CSV: only the full ZIP mark counts.
+  assert.equal(sniffBytes(new TextEncoder().encode("PK,status\n1,Open")).kind, "text");
+});
+
+// ------------------------------------------------------------ large files
+// Math.max(...dates) threw RangeError somewhere past 100,000 values, so a year of
+// comment-level rows took the whole report down.
+test("maxOf and minOf take any length, and match the spread on short lists", () => {
+  const big = Array.from({ length: 300000 }, (_, i) => i);
+  assert.equal(maxOf(big), 299999);
+  assert.equal(minOf(big), 0);
+  assert.deepEqual([maxOf([3, 1, 2]), minOf([3, 1, 2])], [Math.max(3, 1, 2), Math.min(3, 1, 2)]);
+  assert.deepEqual([maxOf([]), minOf([])], [-Infinity, Infinity]);
+});
+
+// The spreads were over cases, not rows, so it is the case count that matters: a
+// comment export collapses first. 130,000 cases is past where V8 throws.
+test("a 130,000-case export runs to a report", () => {
+  const headers = ["case_id", "created_at", "closed_at", "status"];
+  const records = [];
+  for (let c = 0; c < 130000; c++) {
+    const day = `2026-${String(1 + (c % 12)).padStart(2, "0")}-${String(1 + (c % 28)).padStart(2, "0")}`;
+    records.push({ case_id: `C${c}`, created_at: `${day} 09:00`, closed_at: `${day} 17:00`, status: "Solved" });
+  }
+  const r = runAudit({ records, mapping: autoMap(headers, rules), headers, rules });
+  assert.equal(r.meta.cases, 130000);
+  assert.ok(r.checks.C1);
+});
+
+// ------------------------------------------------------------ word CSAT scales
+// "Good" and "Bad" read with Number() were NaN, so the handoff rows said "no
+// responses" and the low-CSAT flag never fired on a column full of answers.
+test("csatValue reads numbers and words, and never turns a word into a number", () => {
+  assert.deepEqual(csatValue("4", rules), { num: 4 });
+  assert.deepEqual(csatValue("Good", rules), { text: "good" });
+  assert.deepEqual(csatValue("Bad, I'm unsatisfied", rules), { text: "bad" });
+  assert.deepEqual(csatValue("  GOOD ", rules), { text: "good" });
+  for (const v of ["", null, undefined, "offered", "Unoffered", "0", "meh"]) assert.equal(csatValue(v, rules), null, String(v));
+  assert.equal(csatLow("bad", rules), true);
+  assert.equal(csatLow("2", rules), true);
+  assert.equal(csatLow("good", rules), false);
+  assert.equal(csatLow("offered", rules), false);
+  assert.equal(csatUnanswered("Offered", rules), true);
+  assert.equal(csatUnanswered("meh", rules), false);
+});
+
+test("csatSummary gives a share rated good for words, an average for numbers, and refuses a mix", () => {
+  const cs = (vals) => vals.map((v) => ({ csat_score: v }));
+  assert.equal(csatSummary(cs(["good", "good", "bad", "offered"]), rules, 3), "66.7% rated good from 3 responses");
+  assert.equal(csatSummary(cs(["4", "5"]), rules, 2), "CSAT 4.50 from 2 responses");
+  assert.equal(csatSummary(cs(["good"]), rules, 30), "CSAT: too few responses to judge (1)");
+  assert.equal(csatSummary(cs(["offered", ""]), rules, 1), "CSAT: no responses");
+  assert.match(csatSummary(cs(["good", "4"]), rules, 1), /mix numbers and words, so they aren't combined/);
+});
+
+test("B8 counts word ratings as scores and a survey sent unanswered as none", () => {
+  const headers = ["case_id", "created_at", "closed_at", "status", "csat_score"];
+  const records = ["Good", "Bad", "offered", "offered"].map((v, i) => ({ case_id: `C${i}`, created_at: "2026-03-01 09:00", closed_at: "2026-03-02 09:00", status: "Solved", csat_score: v }));
+  const r = runAudit({ records, mapping: autoMap(headers, rules), headers, rules });
+  assert.equal(r.checks.B8.value, 0.5);
 });

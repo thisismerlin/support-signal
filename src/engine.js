@@ -56,6 +56,164 @@ export function parseCSV(text) {
   return { headers, records, delimiter };
 }
 
+// ---------- JSON ----------
+// Most AI agent vendors hand their conversations over as JSON from an API, not as a
+// spreadsheet: a list of records, each with its fields nested inside one another. The
+// page took CSV only, so those exports could not be opened at all. This turns one
+// into the same {headers, records} table a CSV gives, and nothing downstream knows
+// the difference.
+//
+//   nested object   -> one column per leaf, named by its path: ai_agent.resolution_state
+//   list of values  -> one cell, joined with "; "
+//   list of objects -> <path>.count, plus the first one's fields as <path>.0.<field>.
+//                      A conversation usually has one customer, and the first is the
+//                      one a join needs; the count says when there were more.
+//   text holding JSON -> opened and flattened like any other object. One vendor ships
+//                      its session data, satisfaction score included, as a string.
+//
+// A file of one JSON object per line (JSONL) reads the same way. Where the list sits
+// inside a wrapper ({"data": [...]}) the longest list of objects is taken and named in
+// `json_path`, so the reader can see which one was read.
+const JSON_MAX_DEPTH = 6;
+function flattenInto(out, value, path, depth) {
+  if (value === null || value === undefined) { if (path) out[path] = ""; return; }
+  if (Array.isArray(value)) {
+    if (value.every((v) => v === null || typeof v !== "object")) { out[path] = value.filter((v) => v != null).join("; "); return; }
+    out[`${path}.count`] = String(value.length);
+    const first = value.find((v) => v && typeof v === "object");
+    if (first && depth < JSON_MAX_DEPTH) flattenInto(out, first, `${path}.0`, depth + 1);
+    return;
+  }
+  if (typeof value === "object") {
+    if (depth >= JSON_MAX_DEPTH) { out[path] = ""; return; }
+    for (const [k, v] of Object.entries(value)) flattenInto(out, v, path ? `${path}.${k}` : k, depth + 1);
+    return;
+  }
+  if (typeof value === "string") {
+    const t = value.trim();
+    if (t.length > 1 && t[0] === "{" && t[t.length - 1] === "}" && depth < JSON_MAX_DEPTH) {
+      try { const inner = JSON.parse(t); if (inner && typeof inner === "object" && !Array.isArray(inner)) { flattenInto(out, inner, path, depth + 1); return; } } catch { /* ordinary text that happens to start with a brace */ }
+    }
+    out[path] = value;
+    return;
+  }
+  out[path] = String(value);
+}
+
+// The list of records inside whatever was parsed, and where it was found.
+function recordsIn(value) {
+  if (Array.isArray(value)) return { rows: value, path: null };
+  if (!value || typeof value !== "object") return { rows: [], path: null };
+  let best = null;
+  const walk = (obj, path, depth) => {
+    for (const [k, v] of Object.entries(obj)) {
+      const here = path ? `${path}.${k}` : k;
+      if (Array.isArray(v) && v.some((x) => x && typeof x === "object" && !Array.isArray(x))) {
+        if (!best || v.length > best.rows.length) best = { rows: v, path: here };
+      } else if (v && typeof v === "object" && !Array.isArray(v) && depth < 2) walk(v, here, depth + 1);
+    }
+  };
+  walk(value, "", 0);
+  return best || { rows: [value], path: null };   // a single record on its own
+}
+
+export function parseJSONTable(text) {
+  const src = String(text ?? "").replace(/^\ufeff/, "").trim();
+  let value, format = "json";
+  try { value = JSON.parse(src); }
+  catch (whole) {
+    // Not one document. One object per line is the other shape these exports take.
+    const lines = src.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    try { value = lines.map((l) => JSON.parse(l)); format = "jsonl"; }
+    catch { return { headers: [], records: [], format: "json", error: `This looks like JSON but could not be read: ${whole.message}` }; }
+  }
+  const { rows, path } = recordsIn(value);
+  const flat = rows.filter((r) => r && typeof r === "object" && !Array.isArray(r)).map((r) => { const o = {}; flattenInto(o, r, "", 0); return o; });
+  const headers = [];
+  const seen = new Set();
+  for (const r of flat) for (const k of Object.keys(r)) if (!seen.has(k)) { seen.add(k); headers.push(k); }
+  // Every record carries every column, as a CSV row would: a field one record lacks is
+  // an empty cell, not a missing key the checks would have to guard against.
+  const records = flat.map((r) => Object.fromEntries(headers.map((h) => [h, r[h] ?? ""])));
+  return { headers, records, format, ...(path ? { json_path: path } : {}) };
+}
+
+// What a file is, from its first bytes, before anything tries to read it as text. A
+// spreadsheet picked by mistake was read as UTF-8 and its ZIP bytes became a row of
+// garbage headers that the page then offered to map. A file the page can't read is
+// named, with what to do instead. UTF-16 is how Excel saves "Unicode text", and was
+// read as UTF-8 with a NUL between every letter.
+const SPREADSHEET = "Save it from your spreadsheet app as CSV (comma or tab delimited), then choose that file.";
+export function sniffBytes(bytes) {
+  const b = bytes || new Uint8Array(0);
+  const at = (i) => b[i];
+  if (at(0) === 0xff && at(1) === 0xfe) return { kind: "text", encoding: "utf-16le" };
+  if (at(0) === 0xfe && at(1) === 0xff) return { kind: "text", encoding: "utf-16be" };
+  if (at(0) === 0x50 && at(1) === 0x4b && at(2) === 0x03 && at(3) === 0x04)
+    return { kind: "xlsx", error: `This looks like an Excel workbook (.xlsx), which this page can't read. ${SPREADSHEET}` };
+  if (at(0) === 0xd0 && at(1) === 0xcf && at(2) === 0x11 && at(3) === 0xe0)
+    return { kind: "xls", error: `This looks like an older Excel workbook (.xls), which this page can't read. ${SPREADSHEET}` };
+  if (at(0) === 0x25 && at(1) === 0x50 && at(2) === 0x44 && at(3) === 0x46)
+    return { kind: "pdf", error: "This looks like a PDF, which this page can't read. Export the cases from your helpdesk as CSV or JSON instead." };
+  // A NUL in the first few kilobytes, with no UTF-16 mark: not a text export.
+  const n = Math.min(b.length, 4096);
+  for (let i = 0; i < n; i++) if (b[i] === 0)
+    return { kind: "binary", error: "This file isn't text, so it can't be read as a CSV or JSON export. Export the cases from your helpdesk as CSV or JSON instead." };
+  return { kind: "text", encoding: "utf-8" };
+}
+
+// One door for an uploaded file, whatever it is. JSON is told by its first character;
+// anything else is a delimited file.
+export function parseTable(text) {
+  const first = String(text ?? "").replace(/^\ufeff/, "").trimStart()[0];
+  if (first === "[" || first === "{") return parseJSONTable(text);
+  return { ...parseCSV(text), format: "csv" };
+}
+
+// Largest and smallest of a list, by loop. Math.max(...xs) passes every value as an
+// argument, and past roughly 100,000 values (a year of comment-level rows) the browser
+// throws RangeError and the report never appears. Empty gives -Infinity / Infinity,
+// the same as the spread did.
+export function maxOf(xs) { let m = -Infinity; for (const x of xs) if (x > m) m = x; return m; }
+export function minOf(xs) { let m = Infinity; for (const x of xs) if (x < m) m = x; return m; }
+
+// One survey answer, read as a number or as a word, never one turned into the other.
+// "Good" read with Number() was NaN and dropped, so a column of word ratings counted
+// as "no responses" and never fired the low-CSAT flag. Returns null for a blank, a
+// survey sent and not answered, or a word on no list.
+export function csatValue(v, rules) {
+  if (v === undefined || v === null) return null;
+  const t = String(v).trim().toLowerCase().replace(/\s+/g, " ");
+  if (!t) return null;
+  const n = Number(t);
+  if (Number.isFinite(n)) return n >= 1 ? { num: n } : null;
+  const ct = (rules && rules.csat_text) || {};
+  const first = t.split(/[^\p{L}]+/u)[0];
+  if ((ct.no_response || []).includes(t)) return null;
+  for (const k of ["good", "bad"]) if ((ct[k] || []).includes(t) || (ct[k] || []).includes(first)) return { text: k };
+  return null;
+}
+// What a set of cases says about satisfaction, for the handoff rows. Numbers average,
+// words give a share rated good, and a mix of the two is said to be one, not combined.
+export function csatSummary(cases, rules, minN) {
+  const vals = cases.map((c) => csatValue(c.csat_score, rules)).filter(Boolean);
+  const nums = vals.filter((x) => x.num != null), words = vals.filter((x) => x.text);
+  if (!vals.length) return "CSAT: no responses";
+  if (nums.length && words.length) return `CSAT: ${vals.length.toLocaleString()} responses mix numbers and words, so they aren't combined`;
+  if (vals.length < minN) return `CSAT: too few responses to ${words.length ? "judge" : "average"} (${vals.length.toLocaleString()})`;
+  if (words.length) {
+    const good = words.filter((x) => x.text === "good").length;
+    return `${((good / words.length) * 100).toFixed(1)}% rated good from ${words.length.toLocaleString()} responses`;
+  }
+  return `CSAT ${(nums.reduce((p, q) => p + q.num, 0) / nums.length).toFixed(2)} from ${nums.length.toLocaleString()} responses`;
+}
+// A survey sent and not answered. Any other value is a response, even on a scale the
+// lists don't know, so coverage is not cut by a word nobody listed.
+export const csatUnanswered = (v, rules) => (((rules && rules.csat_text) || {}).no_response || [])
+  .includes(String(v ?? "").trim().toLowerCase().replace(/\s+/g, " "));
+// Low is 1 or 2 on a number scale, or rated bad.
+export const csatLow = (v, rules) => { const x = csatValue(v, rules); return !!x && (x.text === "bad" || (x.num != null && x.num <= 2)); };
+
 // ---------- column mapping ----------
 // Real exports don't use our names. Matching is three steps: normalise a header into
 // a small set of plausible forms, score every field/header pair, then assign the best
@@ -388,7 +546,24 @@ const utc = (y, mo, d, h = 0, mi = 0, se = 0) => {
 // The clock part, shared by both date patterns: hours, minutes, optional seconds, and
 // an optional AM or PM. Without the meridiem "2:05 PM" was read as 02:05, and "12:05 AM"
 // as 12:05 -- midnight reported as midday, twelve hours out, on every row.
-const TIME = "(?:[ T,]\\s*(\\d{1,2}):(\\d{2})(?::(\\d{2}))?\\s*([AaPp][Mm])?)?";
+//
+// Then the zone. An export out of an API usually says which zone its clock is in --
+// "Z", "+00:00", "-0500" -- and the offset was ignored, so 10:00+05:30 and 10:00Z read
+// as the same moment. Against a file written in local time, every gap between the two
+// was out by the difference, and a 60-minute window stops meaning anything. Fractions
+// of a second are allowed and dropped. Five groups: hour, minute, second, AM/PM, zone.
+const TIME = "(?:[ T,]\\s*(\\d{1,2}):(\\d{2})(?::(\\d{2})(?:[.,]\\d+)?)?\\s*([AaPp][Mm])?\\s*(Z|UTC|GMT|[+-]\\d{2}(?::?\\d{2})?)?(?![\\d:]))?";
+// A zone as milliseconds east of UTC, or null when the value names none. Null and
+// zero are different answers: one is "written in UTC", the other "didn't say".
+function zoneOffsetMs(z) {
+  if (!z) return null;
+  if (/^(z|utc|gmt)$/i.test(z)) return 0;
+  const m = z.match(/^([+-])(\d{2}):?(\d{2})?$/);
+  if (!m || +m[2] > 14 || +(m[3] || 0) > 59) return null;
+  return (m[1] === "-" ? -1 : 1) * (+m[2] * 60 + +(m[3] || 0)) * MINUTE_MS;
+}
+const MINUTE_MS = 60000;
+const shift = (t, z) => { if (t == null) return null; const off = zoneOffsetMs(z); return off == null ? t : t - off; };
 const ISO_FORM = new RegExp("^(\\d{4})-(\\d{1,2})-(\\d{1,2})" + TIME);
 // The year may be two digits: "25/03/26" is a real export's idea of a date. Which
 // century it means is a convention, not a fact, so the convention is declared in
@@ -418,12 +593,35 @@ const fullYear = (raw) => {
   if (String(raw).length === 4) return y;
   return y < yearPivot ? 2000 + y : 1900 + y;
 };
+// Each takes the same clock part as the numeric forms. It took none, so "Mar 1, 2026
+// 10:00 AM" was read as midnight and every duration lost its hours.
 const NAMED_FORMS = [
   // 12 March 2026
-  { re: /^(\d{1,2}) ([A-Za-z]{3,})\.? (\d{4})/, pick: (m) => [m[3], m[2], m[1]] },
+  { re: new RegExp("^(\\d{1,2}) ([A-Za-z]{3,})\\.? (\\d{4})" + TIME), pick: (m) => [m[3], m[2], m[1]] },
   // March 12, 2026
-  { re: /^([A-Za-z]{3,})\.? (\d{1,2}),? (\d{4})/, pick: (m) => [m[3], m[1], m[2]] },
+  { re: new RegExp("^([A-Za-z]{3,})\\.? (\\d{1,2}),? (\\d{4})" + TIME), pick: (m) => [m[3], m[1], m[2]] },
 ];
+// Seconds or milliseconds since 1970, which is how several APIs write a time. Only
+// between 2000 and 2100: a ten-digit number outside that is an ID, not a moment. Read
+// only from a column already mapped as a date -- looksLikeDate() below deliberately
+// does not accept these, or a column of ten-digit ticket numbers would be guessed as one.
+const EPOCH_MIN = Date.UTC(2000, 0, 1), EPOCH_MAX = Date.UTC(2100, 0, 1);
+function epochMs(s) {
+  if (!/^\d{10}(\d{3})?$/.test(s)) return null;
+  const t = s.length === 10 ? +s * 1000 : +s;
+  return t >= EPOCH_MIN && t < EPOCH_MAX ? t : null;
+}
+// Does this value say which zone its clock is in? Counted per column and reported, so
+// a file that mixes zoned and unzoned times says so instead of quietly comparing them.
+export function hasZone(v) {
+  const s = String(v ?? "").trim();
+  if (epochMs(s) != null) return true;                       // an epoch is UTC by definition
+  let m = s.match(ISO_FORM);
+  if (m) return zoneOffsetMs(m[8]) != null;
+  for (const f of NAMED_FORMS) { m = s.match(f.re); if (m) return zoneOffsetMs(m[8]) != null; }
+  m = s.match(NUM_FORM);
+  return !!m && zoneOffsetMs(m[9]) != null;
+}
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const monthByName = (w) => MONTHS.indexOf(String(w).slice(0, 3).toLowerCase()) + 1;
 
@@ -433,17 +631,20 @@ export function parseDate(v, order = null) {
   if (v == null) return null;
   const s = String(v).trim();
   if (!s) return null;
+  const epoch = epochMs(s);
+  if (epoch != null) return epoch;
   let m = s.match(ISO_FORM);
   if (m) {
     const h = hour24(+(m[4] || 0), m[7]);
-    return h == null ? null : utc(+m[1], +m[2], +m[3], h, +(m[5] || 0), +(m[6] || 0));
+    return h == null ? null : shift(utc(+m[1], +m[2], +m[3], h, +(m[5] || 0), +(m[6] || 0)), m[8]);
   }
   for (const f of NAMED_FORMS) {
     m = s.match(f.re);
     if (!m) continue;
     const [y, mon, d] = f.pick(m);
     const mo = monthByName(mon);
-    return mo ? utc(+y, mo, +d) : null;
+    const h = hour24(+(m[4] || 0), m[7]);
+    return mo && h != null ? shift(utc(+y, mo, +d, h, +(m[5] || 0), +(m[6] || 0)), m[8]) : null;
   }
   m = s.match(NUM_FORM);
   if (m) {
@@ -451,7 +652,7 @@ export function parseDate(v, order = null) {
     const a = +m[1], b = +m[3];
     const [d, mo] = order === "day_first" ? [a, b] : [b, a];
     const h = hour24(+(m[5] || 0), m[8]);
-    return h == null ? null : utc(fullYear(m[4]), mo, d, h, +(m[6] || 0), +(m[7] || 0));
+    return h == null ? null : shift(utc(fullYear(m[4]), mo, d, h, +(m[6] || 0), +(m[7] || 0)), m[9]);
   }
   return null;
 }
@@ -525,18 +726,36 @@ const plural = (k, one, many = `${one}s`) => `${k.toLocaleString()} ${k === 1 ? 
 const truthy = (v) => /^(y|yes|true|1|t)$/i.test(String(v).trim());
 // Whole words only. Matching the letters anywhere read "Unresolved", "Unsolved" and
 // "Incomplete" as closed, so an open case with no close date was reported as a
-// contradiction between its status and its dates. "Not resolved" and "not yet closed"
-// are open too. Underscores and hyphens count as spaces, so "auto-closed" and
-// "closed_won" still read as closed.
+// contradiction between its status and its dates.
 //
-// A negated phrase is taken out before the test rather than vetoing the whole status:
-// "Closed - not resolved" is a closed case with an unhappy ending, and a veto read it
-// as open.
-const CLOSED_WORD = /\b(solved|closed|resolved|done|completed?)\b/;
-const NEGATED_CLOSED = /\b(not|never|no longer)\s+(yet\s+)?(solved|closed|resolved|done|completed?)\b/g;
+// The words come from rules.status_words. They were English and lived here, so a
+// German, French or Romanian export had no closed cases at all. The status is split
+// on anything that is not a letter or a digit -- not on \b, which only knows ASCII and
+// breaks "gelöst" in two -- and each word looked up.
+//
+// A negation directly before a closed word, or with one filler between ("not yet
+// closed", "noch nicht gelöst"), cancels that word and nothing else: "Closed - not
+// resolved" is a closed case with an unhappy ending, and "Closed - no response" has
+// no closed word after its "no" at all.
+const DEFAULT_STATUS_WORDS = { closed: ["solved", "closed", "resolved", "done", "complete", "completed"],
+  negations: ["not", "never", "no"], fillers: ["yet", "longer"] };
+let statusWords = null;
+export function setStatusWords(sw) {
+  const src = sw && Array.isArray(sw.closed) && sw.closed.length ? sw : DEFAULT_STATUS_WORDS;
+  statusWords = { closed: new Set(src.closed), negations: new Set(src.negations || []), fillers: new Set(src.fillers || []) };
+}
+setStatusWords(null);
 export const isClosedStatus = (s) => {
-  const t = String(s ?? "").toLowerCase().replace(/[_\-\/]+/g, " ").replace(NEGATED_CLOSED, " ");
-  return CLOSED_WORD.test(t);
+  const words = String(s ?? "").toLowerCase().normalize("NFC").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const W = statusWords;
+  for (let i = 0; i < words.length; i++) {
+    if (!W.closed.has(words[i])) continue;
+    const negated = W.negations.has(words[i - 1]) || (W.fillers.has(words[i - 1]) && W.negations.has(words[i - 2]))
+      // "nicht" follows its filler in German ("noch nicht"), precedes it in English ("not yet").
+      || (W.negations.has(words[i - 1]) && W.fillers.has(words[i - 2]));
+    if (!negated) return true;
+  }
+  return false;
 };
 
 export function evalThreshold(value, t) {
@@ -594,6 +813,8 @@ export const dateFieldsOf = (rules, scope = "case") => Object.keys(rules.fields)
 export function dateOrders({ records, map, rules, scope = "case", chosen = {} }) {
   const D = rules.date_order || {};
   setTwoDigitYearPivot(D.two_digit_year_pivot);
+  // Set here for the same reason: this runs before any case is derived, on every path.
+  setStatusWords(rules.status_words);
   const minReadable = D.min_readable_share ?? 0;
   const fields = dateFieldsOf(rules, scope).filter((k) => map[k]);
   const out = {};
@@ -633,7 +854,10 @@ export function dateOrders({ records, map, rules, scope = "case", chosen = {} })
     const readable = vals.filter((v) => parseDate(v, o.order) != null).length;
     const share = readable / vals.length;
     const twoDigit = vals.filter((v) => { const m = v.match(NUM_FORM); return m && String(m[4]).length === 2; }).length;
-    out[k] = { ...o, values: vals.length, readable, readable_share: share,
+    // How many say which zone they are in. Reported, because a column that does and a
+    // column that doesn't can't be compared to the minute, and nothing else would say so.
+    const zoned = vals.filter(hasZone).length;
+    out[k] = { ...o, values: vals.length, readable, readable_share: share, with_zone: zoned,
       ...(twoDigit ? { two_digit_years: twoDigit } : {}) };
     if (share < minReadable) out[k] = { ...out[k], basis: "unreadable" };
   }
@@ -810,7 +1034,7 @@ function summariseLoad(L, U, rules) {
     comments: perCase.reduce((a, b) => a + b, 0),
     cases_with_comments: perCase.length,
     comments_per_case: perCase.length
-      ? { min: Math.min(...perCase), median: median(perCase), max: Math.max(...perCase) } : null,
+      ? { min: minOf(perCase), median: median(perCase), max: maxOf(perCase) } : null,
     comment_fields: L.comment_fields,
     conflicts: L.conflicts,
     // Cases with at least one disagreeing field, which is what C4 measures in a
@@ -869,6 +1093,50 @@ function activeCautions(rules, L) {
 // What a check, signal or driver flag hears, given what it declared it reads.
 const cautionsFor = (active, reads) =>
   (!reads || !reads.length) ? [] : active.filter((c) => c.reads.some((t) => reads.includes(t)));
+
+// ---------- change history ----------
+// The engine reads a change record by six fixed keys. Real exports call them CaseId,
+// ticket_id, field_name, OldValue, fromString and so on, and the upload passed them
+// through as they came: the log had rows, so C2 passed, and every key the checks read
+// was undefined, so nothing was counted. The columns are renamed here, by the same
+// name matching the case file uses, and a required one that can't be found is
+// reported rather than papered over. Only an exact or same-words match is taken: a
+// loose overlap would file "created by" as the change time.
+export function readHistory({ records, headers = null, rules }) {
+  const cols = rules.history_columns || {};
+  const hs = headers || (records && records.length ? Object.keys(records[0]) : []);
+  const hv = new Map(hs.map((h) => [h, headerVariants(h)]));
+  const pairs = [];
+  for (const [key, def] of Object.entries(cols)) {
+    const cands = [key.replace(/_/g, " "), ...(def.synonyms || [])].flatMap((c) => headerVariants(c));
+    for (const h of hs) {
+      let best = 0;
+      for (const c of cands) for (const v of hv.get(h)) best = Math.max(best, scorePair(c, v));
+      if (best >= TRUSTED_NAME) pairs.push({ key, header: h, score: best });
+    }
+  }
+  const keys = Object.keys(cols);
+  pairs.sort((a, b) => b.score - a.score || keys.indexOf(a.key) - keys.indexOf(b.key) || hs.indexOf(a.header) - hs.indexOf(b.header));
+  const map = {}, used = new Set();
+  for (const p of pairs) {
+    if (map[p.key] || used.has(p.header)) continue;
+    map[p.key] = p.header; used.add(p.header);
+  }
+  const missing = keys.filter((k) => cols[k].required && !map[k]);
+  const out = (records || []).map((r) => Object.fromEntries(keys.filter((k) => map[k]).map((k) => [k, r[map[k]]])));
+  return { records: out, map, missing };
+}
+
+const HISTORY_WORDS = { case_id: "the case ID", changed_at: "the time of the change", field: "the field that changed", new_value: "the new value" };
+
+// The required keys no record carries a value for. Checked in the engine as well as at
+// upload, so a caller that skips readHistory gets "needs a human", not a silent pass.
+export function historyGaps(history, rules) {
+  if (!history || !history.length) return [];
+  const blank = (v) => v === undefined || v === null || String(v).trim() === "";
+  return Object.entries(rules.history_columns || {}).filter(([, d]) => d.required)
+    .map(([k]) => k).filter((k) => !history.some((h) => !blank(h[k])));
+}
 
 // ---------- the audit ----------
 // ---------- time in each status ----------
@@ -1222,7 +1490,11 @@ export function runAudit({ records, mapping, headers = null, history = null, bot
   const fill = (k) => (has(k) && u ? U.filter((c) => real(c[k])).length / u : null);
   const ufill = fill;
 
-  // history: owners per case and earliest change
+  // history: owners per case and earliest change. A log missing a key the checks read
+  // is set aside here and named in C2, so nothing below counts from an empty column.
+  const historyRows = history ? history.length : 0;
+  const histGaps = historyGaps(history, rules);
+  if (histGaps.length) history = null;
   let hist = null;
   if (history && history.length) {
     const byCase = new Map();
@@ -1252,7 +1524,9 @@ export function runAudit({ records, mapping, headers = null, history = null, bot
 
   // C2
   const countCols = ["owner_changes", "group_changes", "reopen_count"].filter((k) => fill(k) > 0);
-  if (hist) set("C2", "pass", 1, "History file", `${history.length.toLocaleString()} change records loaded.`);
+  if (histGaps.length) set("C2", "needs_human", null, "History unreadable",
+    `${historyRows.toLocaleString()} change records loaded, but no column was recognised as ${histGaps.map((k) => HISTORY_WORDS[k] || k).join(", ")}. Rename those columns to case_id, changed_at, field and new_value, or the transfers can't be counted.`);
+  else if (hist) set("C2", "pass", 1, "History file", `${history.length.toLocaleString()} change records loaded.`);
   else if (countCols.length) set("C2", "warn", 0.5, "Counts only", `Count columns present (${countCols.map((k) => rules.fields[k].label).join(", ")}) but no change log, so you know how many owners, not who or when.`);
   else set("C2", "not_in_export", 0, "Snapshot", "Each case appears only in its final state. Transfers, reopens and time spent with each team can't be seen.");
 
@@ -1408,7 +1682,8 @@ export function runAudit({ records, mapping, headers = null, history = null, bot
   const closedU = U.filter((c) => c._isClosed);
   if (!has("csat_score")) set("B8", "not_in_export", null, "No survey", "No survey score column.");
   else {
-    const cov = closedU.length ? closedU.filter((c) => real(c.csat_score)).length / closedU.length : 0;
+    // A survey sent and not answered ("offered") is not a score, and was counted as one.
+    const cov = closedU.length ? closedU.filter((c) => real(c.csat_score) && !csatUnanswered(c.csat_score, rules)).length / closedU.length : 0;
     set("B8", evalThreshold(cov, checkDef.B8.threshold), cov, pct(cov), `${pct(cov)} of closed cases carry a survey score. Satisfied customers respond more, so treat averages as flattering.`);
   }
 
@@ -1503,7 +1778,7 @@ export function runAudit({ records, mapping, headers = null, history = null, bot
 
   // AI6
   const dates = U.map((c) => c._created).filter((x) => x != null);
-  const months = dates.length ? Math.max(1, (Math.max(...dates) - Math.min(...dates)) / (30.44 * DAY)) : 1;
+  const months = dates.length ? Math.max(1, (maxOf(dates) - minOf(dates)) / (30.44 * DAY)) : 1;
   const ec = has("channel") ? U.filter((c) => /mail|chat/i.test(c.channel || "")).length : u;
   const perMonth = ec / months;
   const ai6Dates = dateHold("AI6");
@@ -1565,6 +1840,16 @@ export function runAudit({ records, mapping, headers = null, history = null, bot
     ? dateOrders({ records: botRows, map: bot.mapping, rules, scope: "bot", chosen: date_order })
     : {};
   const resolution_audit = resolutionAudit({ bot, botRows, U, byIdKey: has("case_id"), rules, basis: b11Basis, real, orders: botOrders });
+  // Do the two files' clocks agree on whether they name a zone? All, some or none of a
+  // column's values: "some" is its own answer, because a half-zoned column is already
+  // not comparable with itself.
+  const zoneOf = (o) => (!o || !o.values ? null : o.with_zone === o.values ? "zoned" : o.with_zone ? "mixed" : "unzoned");
+  if (resolution_audit.available) {
+    const clock = { bot: zoneOf(botOrders.bot_ended_at), cases: zoneOf(orders.created_at) };
+    clock.comparable = clock.bot == null || clock.cases == null ? null : clock.bot === clock.cases && clock.bot !== "mixed";
+    resolution_audit.clock = clock;
+    if (clock.comparable === false) resolution_audit.clock_caution = (rules.resolution_audit || {}).clock_caution || null;
+  }
 
   // ---------- uses ----------
   // A use may need a file beyond the case export. It still reports its verdict
@@ -1680,7 +1965,7 @@ export function runAudit({ records, mapping, headers = null, history = null, bot
     // the engine a pure function of its inputs; the deploy workflow puts it there.
     meta: { version: String(rules.meta.version), rules_status: rules.meta.status,
       build: rules.meta.build || "unstamped", source,
-      rows: n, cases: u, shape: L.shape, history_rows: history ? history.length : 0, bot_rows: botRows.length,
+      rows: n, cases: u, shape: L.shape, history_rows: historyRows, bot_rows: botRows.length,
       bot_claimed: botRows.length ? botClaimed : null, bot_same_as_cases: botSameFile,
       generated: new Date().toISOString() },
     load,
@@ -1790,7 +2075,7 @@ function resolutionAudit({ bot, botRows, U, byIdKey, rules, basis, real, orders 
       contradicted_by[why]++;
       // Reopens and escalations happen at once, so they count in every window.
       const soonest = flags.reopened || flags.escalated
-        ? 0 : Math.min(...matched.filter((m) => m.as === "same_theme").map((m) => m.lag_days));
+        ? 0 : minOf(matched.filter((m) => m.as === "same_theme").map((m) => m.lag_days));
       for (const w of cumulative) if (soonest <= w.days) w.contradicted++;
     }
     // No conversation id, no case ids, no reason text. The rule is that nothing out of
@@ -1865,19 +2150,14 @@ function computeSignal(s, ctx) {
     // that may rest on three surveys. The count is always shown, and below the
     // evidence floor the average is withheld rather than printed with a warning.
     const minN = (ctx.rules.evidence_floor || {}).min_cases ?? 30;
-    const cs = (a) => {
-      const v = a.map((c) => Number(c.csat_score)).filter((x) => x >= 1);
-      if (!v.length) return "CSAT: no responses";
-      if (v.length < minN) return `CSAT: too few responses to average (${v.length.toLocaleString()})`;
-      return `CSAT ${(v.reduce((p, q) => p + q, 0) / v.length).toFixed(2)} from ${v.length.toLocaleString()} responses`;
-    };
+    const cs = (a) => csatSummary(a, ctx.rules, minN);
     out.headline = `${median(handed.map((c) => c._days))?.toFixed(1)} vs ${median(held.map((c) => c._days))?.toFixed(1)} days`;
     out.detail = "Median days to resolve, handed on versus held.";
     out.rows = [["Held by one owner", `${median(held.map((c) => c._days))?.toFixed(1)} days`, cs(held)], ["Handed on", `${median(handed.map((c) => c._days))?.toFixed(1)} days`, cs(handed)]];
   } else if (s.id === "theme_movers") {
     const t = U.map((c) => c._created).filter((x) => x != null);
     const recentDays = P.recent_days ?? 91;
-    const end = Math.max(...t), start = Math.min(...t), cut = end - recentDays * DAY;
+    const end = maxOf(t), start = minOf(t), cut = end - recentDays * DAY;
     // How much export there is before the recent window. The wording used to say "the
     // nine months before" whatever the file covered. Too little before it and there is
     // nothing to compare the recent window with, which is not the same as no change.
@@ -1914,7 +2194,7 @@ function computeSignal(s, ctx) {
     out.rows = ctx.rowsOf("reason", big.slice(0, 4), (m) => [m.k, `${m.d > 0 ? "+" : ""}${(m.d * 100).toFixed(1)} pts`, plural(m.n, "case")]);
   } else if (s.id === "open_risk") {
     const p70 = quantile(closed.map((c) => c._days), 0.7);
-    const end = Math.max(...U.map((c) => c._created).filter((x) => x != null));
+    const end = maxOf(U.map((c) => c._created).filter((x) => x != null));
     const open = U.filter((c) => !c._isClosed && c._created != null);
     const old = open.filter((c) => (end - c._created) / DAY > p70);
     out.headline = `${old.length} of ${open.length} open cases`;
@@ -1971,7 +2251,7 @@ export function computeDrivers({ U, has, real, rules = {}, cautions = [] }) {
     // Reads the comment text as well, through the same accessor the text checks use.
     { id: "billing", label: "Any billing or invoice case", reads: ["comment_text"],
       fn: any((c) => /bill|invoice/i.test(`${c.reason} ${c.subject} ${c._commentText}`)) },
-    { id: "lowcsat", label: "Any CSAT of 1 or 2", fn: any((c) => Number(c.csat_score) >= 1 && Number(c.csat_score) <= 2), need: "csat_score" },
+    { id: "lowcsat", label: "Any CSAT of 1 or 2, or rated bad", fn: any((c) => csatLow(c.csat_score, rules)), need: "csat_score" },
     { id: "reopen", label: "Any reopened case", fn: any((c) => Number(c.reopen_count) > 0), need: "reopen_count" },
     { id: "slow", label: "Any case open 30+ days", fn: any((c) => c._days != null && c._days > 30) },
     { id: "eng", label: "Any case routed to engineering", fn: any((c) => /engineer/i.test(c.group || "") || c._toEng), need: "group" },

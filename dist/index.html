@@ -435,9 +435,9 @@ footer p { max-width: 86ch; }
     <div class="section-head"><h2 id="up-h">Check your own data.</h2>
       <p>Export cases as CSV from your helpdesk. Remove names, emails and any text you don't want analysed first. The file is read by this page only.</p></div>
     <div class="files">
-      <label for="file-cases">Cases (CSV)<span>One row per case, or one row per case comment or email. Twelve months is a good start.</span><input type="file" id="file-cases" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values"></label>
-      <label for="file-history">Change history (optional CSV)<span>Columns: case_id, changed_at, field, old_value, new_value, and changed_by if you have it.</span><input type="file" id="file-history" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values"></label>
-      <label for="file-bot">Bot conversations (optional CSV)<span>One row per AI conversation. Needed for the resolution audit.</span><input type="file" id="file-bot" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values"></label>
+      <label for="file-cases">Cases (CSV or JSON)<span>One row per case, or one row per case comment or email. Twelve months is a good start.</span><input type="file" id="file-cases" accept=".csv,.tsv,.txt,.json,.jsonl,.ndjson,text/csv,text/tab-separated-values,application/json"></label>
+      <label for="file-history">Change history (optional CSV or JSON)<span>Columns: case_id, changed_at, field, old_value, new_value, and changed_by if you have it.</span><input type="file" id="file-history" accept=".csv,.tsv,.txt,.json,.jsonl,.ndjson,text/csv,text/tab-separated-values,application/json"></label>
+      <label for="file-bot">Bot conversations (optional CSV or JSON)<span>One row per AI conversation. Needed for the resolution audit.</span><input type="file" id="file-bot" accept=".csv,.tsv,.txt,.json,.jsonl,.ndjson,text/csv,text/tab-separated-values,application/json"></label>
     </div>
     <p class="status" id="upload-status" aria-live="polite">Choose a cases file to begin.</p>
     <p class="status" id="history-status" aria-live="polite"></p>
@@ -29329,7 +29329,7 @@ BOT-01499,2026-08-30 21:48,2026-08-30 21:59,ACC-0064,Small,Payroll Connect,Passw
 BOT-01500,2026-08-31 01:10,2026-08-31 01:12,ACC-0497,Small,Payroll Connect,Timesheet approval,Managers can't approve timesheets,Yes,0,
 </script>
 <script>
-const RULES = {"meta": {"version": "0.14.0", "status": "draft", "updated": "2026-12-10", "outcomes": {"pass": {"label": "Green", "text": "The data supports this."}, "warn": {"label": "Amber", "text": "Usable with care. The reason says what to watch."}, "fail": {"label": "Red", "text": "Don't build on this yet."}, "not_in_export": {"label": "Not in export", "text": "The export doesn't contain this. Not a judgement on your system."}, "needs_human": {"label": "Needs a human", "text": "Can't be judged automatically. The report says what to look at."}, "too_few": {"label": "Too few to judge", "text": "The column holds some values, but too few to judge anything from. The reason says how many it found."}, "ambiguous_dates": {"label": "Date order unclear", "text": "A date column could be read day-first or month-first and nothing in it settles which. Choose the order in the mapping table and this can be judged."}, "free_text": {"label": "Looks like free text", "text": "The column mapped to this field holds free text rather than a short repeated label, so it can't be judged as one. The reason says what it found and where the column probably belongs."}}, "build": "unstamped"}, "evidence_floor": {"min_cases": 30, "min_share": 0.05, "provisional": true}, "echo": {"max_chars": 40, "max_examples": 3}, "category_free_text": {"max_unique_share": 0.5, "max_avg_words": 5, "provisional": true, "title": "{field} looks like free text", "text": "{field} is mapped to \u201c{column}\u201d, which holds {distinct} distinct values across {cases} cases, averaging {words} words each. A category field needs a short label repeated across many cases, so this can't be judged as one. If the column is an agent's write-up, map it to Resolution note instead, where long text is what's expected."}, "date_order": {"two_digit_year_pivot": 70, "century_rule": "two-digit years 00-69 read as 2000-2069, and 70-99 as 1970-1999", "min_readable_share": 0.5, "title": "{field} date order is unclear", "mixed_title": "{field} holds two date formats", "ambiguous": "{field} is mapped to \u201c{column}\u201d, whose dates are written as three numbers with no month name and no four-digit year first. Every one of the {examined} values read could be either day-first or month-first, so nothing in the column settles it. Choose the order in the mapping table and the checks that read dates will run.", "unreadable_title": "{field} dates could not be read", "unreadable": "{field} is mapped to \u201c{column}\u201d, where only {readable} of {values} non-blank values parse as a date, in any format this reads. The rest are not dates it recognises, so the checks that need them are held back rather than given a column of gaps. An unreadable value is not a missing one, and reporting it as missing is what this replaces.", "inferred": "{field} is mapped to \u201c{column}\u201d, where nothing settles the order on its own, so it is read the same way as {from}, which the file does settle. Change it in the mapping table if that is wrong.", "mixed": "{field} is mapped to \u201c{column}\u201d, which holds both orders: some values are only valid read day-first and others only month-first. That is two date formats in one column rather than one order to choose, so it needs fixing in the export before these dates can be read."}, "placeholders": ["", "n/a", "na", "none", "null", "-", "--", "tbc", "tbd", "unknown", "other", "general", "misc", "miscellaneous", "not set", "(blank)"], "junk_text": ["help", "urgent", "question", "issue", "problem", "re:", "fw:", "hi", "hello", "support", "asap", "query"], "team_words": ["tier", "l1", "l2", "l3", "team", "escalated", "escalation", "queue", "transfer", "transferred", "backlog"], "fields": {"case_id": {"label": "Case ID", "shape": "id", "required": true, "synonyms": ["case id", "ticket id", "id", "case number", "ticket number", "casenumber", "conversation id", "hs object id", "issue key", "ticket key"]}, "created_at": {"label": "Created", "shape": "date", "required": true, "synonyms": ["created", "created at", "created date", "opened", "date opened", "createddate"]}, "closed_at": {"label": "Closed", "shape": "date", "required": true, "synonyms": ["closed", "closed at", "closed date", "solved at", "resolved at", "date closed", "closeddate", "resolution date", "resolutiondate"]}, "status": {"label": "Status", "shape": "category", "required": true, "synonyms": ["status", "state", "hs pipeline stage"]}, "owner": {"label": "Owner", "shape": "category", "synonyms": ["owner", "assignee", "agent", "case owner", "assigned to", "ownerid", "assignee id", "responder id", "admin assignee id"], "means": "who the case is assigned to", "unlocks": "the routing-quality check B1, and the per-owner signals once history or an owner count is present"}, "group": {"label": "Group or queue", "shape": "category", "synonyms": ["group", "queue", "team", "department", "group id", "team assignee id"], "means": "the team or queue holding the case", "unlocks": "routing quality B1, the escalation cross-check B7, and the by-group breakdown in the slow-cases and open-work signals"}, "reason": {"label": "Contact reason", "shape": "category", "synonyms": ["reason", "category", "case reason", "contact reason", "disposition", "type", "topic", "hs ticket category"], "means": "why the customer got in touch", "unlocks": "every theme question: catch-all share B2, near-duplicate reasons B3, team-type reasons AI2, theme movers, self-help and keep-a-human"}, "subject": {"label": "Subject", "shape": "text", "synonyms": ["subject", "title", "summary"], "means": "the case's one-line summary", "unlocks": "usable customer wording AI1, and the billing churn driver"}, "description": {"label": "Description", "shape": "text", "synonyms": ["description", "body", "first message", "details", "description text", "content"], "means": "the customer's first message", "unlocks": "usable customer wording AI1"}, "account_id": {"label": "Account", "shape": "id", "file": "both", "synonyms": ["account", "account id", "organization", "organisation", "company", "customer id", "accountid", "organization id", "company id"], "means": "which customer the case belongs to", "unlocks": "account linkage B9, and every churn driver, none of which can run without cases grouped by account"}, "account_size": {"label": "Account size", "shape": "category", "file": "both", "synonyms": ["account size", "size", "tier", "plan", "seats band", "segment size"], "means": "the account's size, plan or tier band", "unlocks": "stratification B10, so case volume can be told apart from a real churn driver"}, "segment": {"label": "Product or segment", "shape": "category", "file": "both", "synonyms": ["product", "segment", "product line", "region"], "means": "the product line or region", "unlocks": "stratification B10, and it is preferred over account size as the churn control"}, "channel": {"label": "Channel", "shape": "category", "synonyms": ["channel", "origin", "via", "source"], "means": "how the case arrived", "unlocks": "the email and chat volume estimate AI6, and the phone-contact churn driver"}, "priority": {"label": "Priority", "shape": "category", "synonyms": ["priority", "severity", "hs ticket priority"], "means": "the case's priority or severity", "unlocks": "the high-priority churn driver"}, "reopen_count": {"label": "Reopens", "shape": "number", "synonyms": ["reopens", "reopen count", "times reopened"], "means": "how many times the case was reopened", "unlocks": "reopen history C2 and B6, and the reopened-case churn driver"}, "follow_up_of": {"label": "Follow-up of", "shape": "id", "synonyms": ["follow up of", "follow-up of", "parent case", "related case"], "means": "ID of the original case", "unlocks": "repeat contact after closure B6, which reopen counts on their own miss"}, "escalated": {"label": "Escalated flag", "shape": "flag", "synonyms": ["escalated", "is escalated", "isescalated", "fr escalated"], "means": "whether the case was escalated", "unlocks": "the escalation-flag check B7, which holds the flag up against what history shows"}, "owner_changes": {"label": "Owners count", "shape": "number", "synonyms": ["owner changes", "assignee stations", "assignees", "owner count"], "means": "how many owners the case passed through", "unlocks": "counts-only history C2, and the handoff and slow-and-passed-around signals where there is no change log"}, "group_changes": {"label": "Groups count", "shape": "number", "synonyms": ["group changes", "group stations", "groups", "queue changes"], "means": "how many teams or queues the case passed through", "unlocks": "counts-only history C2"}, "wait_time": {"label": "Customer wait time", "shape": "number", "synonyms": ["requester wait minutes", "requester wait time", "on hold time", "pending time", "wait time", "wait minutes"], "means": "time the case spent waiting on the customer", "unlocks": "the resolution-time caveat B5, which says whether slow really means slow"}, "resolution_note": {"label": "Resolution note", "shape": "text", "synonyms": ["resolution", "resolution note", "solution", "resolution notes", "close notes"], "means": "how the case was solved", "unlocks": "the solution-record check AI4, and the documented share on self-help candidates"}, "linked_article": {"label": "Linked article", "shape": "id", "synonyms": ["article", "linked article", "kb article", "macro", "knowledge article"], "means": "the knowledge article or macro used", "unlocks": "the solution-record check AI4"}, "last_update_at": {"label": "Last update", "shape": "date", "synonyms": ["last update", "last updated", "last public update", "updated at", "last modified", "updated"], "means": "when the case last changed", "unlocks": "the open-work-at-risk signal; derived from the latest public comment when no column carries it"}, "csat_score": {"label": "CSAT score", "shape": "number", "synonyms": ["csat", "satisfaction", "csat score", "satisfaction rating", "rating", "conversation rating"], "means": "the survey score the customer gave", "unlocks": "survey coverage B8, the CSAT column on the handoff signal, and the low-CSAT churn driver"}, "churned": {"label": "Churned", "shape": "flag", "synonyms": ["churned", "churn", "cancelled", "lost"], "means": "whether the account later left", "unlocks": "every churn driver; without an outcome column no case pattern can be tested against one"}, "exit_event": {"label": "Exit event", "shape": "category", "synonyms": ["exit event", "cancellation", "deregistration"], "means": "a cancellation or similar event logged on the case", "unlocks": "the exit-events signal, for whoever owns retention"}, "comment_id": {"label": "Comment ID", "shape": "id", "level": "comment", "synonyms": ["comment id", "note id", "conversation part id", "comment number", "reply id"], "means": "the comment's own identifier", "unlocks": "an exact comment count: without one, two short replies sent in the same minute look like one row sent twice, so the counts are a floor"}, "comment_body": {"label": "Comment body", "shape": "text", "level": "comment", "synonyms": ["comment body", "comment body text", "comment text", "comment plain body", "comment html body", "note body", "note body text", "hs note body", "public comment body", "reply body"], "means": "the comment's text", "unlocks": "customer wording from the comments AI1, and the billing churn driver, in exports where the subject and description are empty"}, "comment_at": {"label": "Comment time", "shape": "date", "level": "comment", "synonyms": ["comment at", "comment created at", "comment created", "comment time", "comment date", "note created at", "note at", "hs timestamp", "reply created at", "conversation part created at"], "means": "when the comment was posted", "unlocks": "comment ordering, and the last-update derivation when no case column carries it"}, "comment_author": {"label": "Comment author", "shape": "category", "level": "comment", "synonyms": ["comment author", "comment author id", "comment user id", "note author", "note user id", "hubspot owner id", "comment created by", "reply author"], "means": "who wrote the comment", "unlocks": "nothing yet: it is read and kept with each comment, but no check reads it"}, "comment_author_type": {"label": "Comment author type", "shape": "category", "level": "comment", "synonyms": ["comment author type", "author type", "comment author kind", "note author type", "commenter type"], "means": "whether an agent or the customer wrote it", "unlocks": "nothing yet: it is read and kept with each comment, but no check reads it"}, "comment_public": {"label": "Comment is public", "shape": "flag", "level": "comment", "synonyms": ["comment public", "comment is public", "is public comment", "public comment", "comment visible to customer", "jsd public"], "guess_requires_word": ["public", "published", "visible", "external"], "means": "whether the customer could see the comment, true meaning public", "unlocks": "a last update taken from the latest public comment rather than from an internal note"}, "comment_private": {"label": "Comment is internal", "shape": "flag", "level": "comment", "synonyms": ["comment private", "comment is private", "comment internal", "comment is internal", "internal note", "private note", "note private", "is internal comment"], "guess_requires_word": ["private", "internal", "hidden"], "means": "whether the comment is an internal note, true meaning internal", "unlocks": "the same question as comment is public, read the other way round"}, "bot_conversation_id": {"label": "Bot conversation ID", "shape": "id", "file": "bot", "synonyms": ["bot conversation id", "conversation id", "bot chat id", "chat id", "session id"]}, "bot_started_at": {"label": "Bot conversation started", "shape": "date", "file": "bot", "synonyms": ["started at", "bot started at", "conversation started at"]}, "bot_ended_at": {"label": "Bot conversation ended", "shape": "date", "file": "bot", "synonyms": ["ended at", "bot ended at", "conversation ended at"]}, "bot_intent": {"label": "Bot intent", "shape": "category", "file": "bot", "synonyms": ["intent", "bot intent", "detected intent", "detected theme"]}, "bot_claimed_resolved": {"label": "Bot claimed resolved", "shape": "flag", "file": "bot", "synonyms": ["claimed resolved", "bot claimed resolved", "claimed resolution"]}, "bot_customer_message": {"label": "Customer message", "shape": "text", "file": "bot", "synonyms": ["customer message", "first message", "customer wording", "utterance"]}, "bot_reopens": {"label": "Bot conversation reopens", "shape": "number", "file": "bot", "synonyms": ["reopens", "reopen count", "times reopened"]}, "bot_linked_cases": {"label": "Linked cases", "shape": "id", "file": "bot", "synonyms": ["linked case ids", "linked cases", "linked case id", "bot linked cases"]}}, "checks": [{"id": "C1", "band": "C", "dimension": "completeness", "reads_fields": ["case_id", "created_at", "closed_at", "status"], "title": "Core columns are present", "failure_title": "Core columns are missing", "metric": "Share of the four core fields (case ID, created, closed, status) found in the export", "threshold": {"dir": "higher", "pass": 1.0, "warn": 0.75}, "why": "Case ID, opened, closed and status underpin every other check and signal.", "fix": "Add the missing columns to the export. All major helpdesks have them as standard fields.", "refs": ["dama-nl"]}, {"id": "C2", "band": "C", "dimension": "completeness", "reads_fields": ["owner_changes", "group_changes", "reopen_count"], "title": "Case history is available", "failure_title": "Only a final-state snapshot", "metric": "History file present (green), count columns only (amber), neither (not in export)", "why": "Without history you can't see transfers, reopens or how long cases sat with each team. Standard CSV exports usually leave it out.", "fix": "In Zendesk, add ticket metrics fields or pull ticket audits through the API. In Salesforce, turn on field history for Owner and Status and export Case History.", "refs": ["zendesk-exports", "freshdesk-export", "zendesk-ticket-metrics"]}, {"id": "C3", "band": "C", "dimension": "timeliness", "requires_dates": ["created_at"], "reads_fields": ["created_at"], "title": "History covers the period analysed", "failure_title": "History is shorter than the period analysed", "metric": "Share of cases created after history tracking began", "threshold": {"dir": "higher", "pass": 0.95, "warn": 0.6, "provisional": true}, "why": "Salesforce keeps field history for up to 18 months, and only from when tracking was switched on. Older cases look as if they never moved.", "fix": "Limit analysis to the period history covers, or extend retention.", "refs": ["salesforce-field-history"]}, {"id": "C4", "band": "C", "dimension": "uniqueness", "reads_fields": ["case_id"], "title": "Each case appears once", "failure_title": "Cases appear more than once", "warn_title": "Some cases appear more than once", "conflict_title": "A column mapped as a case field changes between comments", "conflict_fix": "Map that column to a comment field instead, or leave it unmapped. If it really is a case field, find what writes a different value per comment row: the collapse keeps the first value it sees for each case and drops the rest.", "metric": "One row per case: share of rows whose case ID appears more than once. One row per comment: share of cases whose case-level columns disagree between their rows.", "threshold": {"dir": "lower", "pass": 0.0, "warn": 0.01, "provisional": true}, "why": "Two rows for one case inflate volume and distort every rate. A repeated case ID is only that, though, when the export is one row per case. An export with one row per comment or email repeats the case fields on every row by design: case uniqueness still holds once the rows are collapsed, so resolution time, counts and rates are unaffected, and the shape is named rather than failed. What can still go wrong there is a dirty collapse, where two rows of one case claim different owners or statuses and one of them has to be discarded. That is what this measures in a comment export.", "fix": "In a one-row-per-case export, deduplicate on case ID and check whether the export joined a one-to-many table. In a one-row-per-comment export, nothing here needs fixing unless a case's rows disagree; then find what writes a case field per comment row, because the collapse keeps the first value and drops the rest.", "note": "Rows identical in every column are dropped before this is measured, in either shape, and reported in what was read. In a one-row-per-case export they are also a repeated case ID, so they count here. In a one-row-per-comment export they do not: they often mean the export carries no comment ID or timestamp, so two short replies look identical, and that is a reason to treat the comment counts as a floor rather than to distrust the cases.", "refs": ["dama-nl"]}, {"id": "B1", "band": "B", "dimension": "completeness", "reads_fields": ["owner", "group", "reason"], "title": "Routing fields are genuinely filled", "failure_title": "Routing fields are mostly empty or placeholders", "metric": "Lowest real fill rate across owner, group and reason (placeholders like \"N/A\" and \"Other\" count as empty)", "threshold": {"dir": "higher", "pass": 0.9, "warn": 0.6, "provisional": true}, "why": "A field that is mostly \"N/A\" or \"Other\" is empty in practice, however full it looks.", "fix": "Make the field required at closure and remove placeholder defaults.", "refs": ["dama-nl"]}, {"id": "B2", "band": "B", "dimension": "validity", "requires_category": ["reason"], "reads_fields": ["reason"], "title": "Reasons aren't dominated by a catch-all", "failure_title": "A catch-all reason swallows too many cases", "metric": "Share of cases whose reason is blank or a catch-all such as \"Other\" or \"General\"", "threshold": {"dir": "lower", "pass": 0.1, "warn": 0.2, "provisional": true}, "why": "Whatever sits in \"Other\" is invisible to reporting and to any AI trained on your reasons.", "fix": "Sample the catch-all, split its biggest themes into new reasons, and remove \"Other\" as a default.", "refs": ["spotsaas-disposition", "mosaic-categorisation"], "note": "Practitioner rules of thumb only. No research-grade threshold exists."}, {"id": "B3", "band": "B", "dimension": "consistency", "requires_values": ["reason"], "requires_category": ["reason"], "reads_fields": ["reason"], "title": "Reason codes are a tidy set", "failure_title": "Reason codes have sprawled", "too_few_title": "Reason codes can't be judged", "metric": "Near-duplicate reason pairs (green none, amber up to 3) and share of reasons used fewer than 5 times", "why": "Duplicates like \"SSO\" and \"Single sign-on\" split one issue in two and make trends meaningless.", "fix": "Merge near-duplicates, retire rarely used values, and keep each level to a handful of options.", "refs": ["supportbench-taxonomy", "xebia-contact-reasons"]}, {"id": "B4", "band": "B", "dimension": "consistency", "requires_dates": ["created_at", "closed_at"], "reads_fields": ["created_at", "closed_at", "status"], "title": "Dates make sense", "failure_title": "Impossible dates found", "metric": "Share of cases closed before they were created, or with a status that contradicts the close date", "threshold": {"dir": "lower", "pass": 0.005, "warn": 0.02, "provisional": true}, "why": "One bad date can wreck an average resolution time.", "fix": "Find the automation or import writing bad dates, and exclude affected cases until fixed.", "refs": ["dama-nl"]}, {"id": "B5", "band": "B", "dimension": "validity", "reads_fields": ["wait_time"], "title": "Resolution time separates customer wait", "failure_title": "Can't separate customer wait from agent work", "metric": "A customer-wait or on-hold time field is present and filled", "why": "Zendesk's full resolution time includes pending time and runs to the last solve. Without a wait field, \"slow\" may just mean \"waiting on the customer\".", "fix": "Add requester-wait or on-hold time to the export.", "refs": ["zendesk-durations"]}, {"id": "B6", "band": "B", "dimension": "validity", "reads_fields": ["reopen_count", "follow_up_of"], "title": "Reopens can be counted", "failure_title": "Reopens are invisible", "metric": "Reopen count present (amber); plus follow-up cases linked to originals (green)", "why": "In Zendesk, a reply to a closed ticket creates a new follow-up ticket instead of a reopen, so reopen counts miss repeat contacts.", "fix": "Include the reopens metric and link follow-up tickets to their originals.", "refs": ["zendesk-follow-up"]}, {"id": "B7", "band": "B", "dimension": "validity", "reads_fields": ["escalated", "group"], "title": "The escalation flag is actually used", "failure_title": "The escalation flag is rarely set", "metric": "Share of cases flagged, compared with the share that history shows moving to engineering or tier 3", "why": "A flag that's almost never set usually means nobody sets it, not that nothing happens.", "fix": "Set the flag automatically from the routing event, or stop reporting on it.", "refs": []}, {"id": "B8", "band": "B", "dimension": "completeness", "reads_fields": ["csat_score", "status"], "title": "Survey scores are linked to cases", "failure_title": "Few closed cases carry a survey score", "metric": "Share of closed cases with a CSAT score", "threshold": {"dir": "higher", "pass": 0.15, "warn": 0.05, "provisional": true}, "why": "Survey analysis needs enough linked responses, and the happiest customers answer most, so low coverage hides real gaps.", "fix": "Link survey responses to case IDs; compare who responds with who doesn't before modelling.", "refs": ["mazor-response-bias"]}, {"id": "B9", "band": "B", "dimension": "completeness", "reads_fields": ["account_id"], "title": "Cases link to accounts", "failure_title": "Many cases have no account", "metric": "Share of cases with a real account ID", "threshold": {"dir": "higher", "pass": 0.95, "warn": 0.8, "provisional": true}, "why": "Churn analysis happens at account level. Unlinked cases drop out silently.", "fix": "Require an account on every case, or match on contact email domain.", "refs": ["dama-nl"]}, {"id": "B10", "band": "B", "dimension": "completeness", "reads_fields": ["account_size", "segment"], "title": "You can control for account size or product", "failure_title": "Nothing to control for", "metric": "Account size or product/segment present and filled on 90% of cases", "threshold": {"dir": "higher", "pass": 0.9, "warn": 0.6, "provisional": true}, "why": "Bigger, busier accounts raise more cases and behave differently. Without a size or segment field, every apparent driver is confounded.", "fix": "Join account size band and product to the export.", "refs": ["catalog-confounding"]}, {"id": "AI1", "band": "B", "dimension": "completeness", "reads_fields": ["subject", "description", "comment_body"], "title": "Customers' words are captured", "failure_title": "Little usable customer text", "metric": "Share of cases whose subject or description has five or more words and isn't a stock phrase", "threshold": {"dir": "higher", "pass": 0.8, "warn": 0.5, "provisional": true}, "why": "Without the customer's own words you can't discover what they want, the first job of any AI self-help project.", "fix": "Include the first customer message. Zendesk CSV exports leave out descriptions, so use JSON or the API.", "refs": ["zendesk-exports"], "reads": ["comment_text"]}, {"id": "AI2", "band": "B", "dimension": "validity", "requires_values": ["reason"], "requires_category": ["reason"], "reads_fields": ["reason"], "title": "Reasons describe customer needs", "failure_title": "Reasons describe teams, not customers", "too_few_title": "Reason wording can't be judged", "metric": "Share of volume whose reason names a team, tier or process (\"Tier 2\", \"Escalated\")", "threshold": {"dir": "lower", "pass": 0.1, "warn": 0.3, "provisional": true}, "why": "A reason like \"Tier 2\" tells a bot nothing about what the customer wanted. AI intents must describe the customer's need.", "fix": "Keep routing in routing fields and rewrite reasons as customer needs.", "refs": ["zendesk-custom-intents"]}, {"id": "AI3", "band": "B", "dimension": "consistency", "requires_values": ["reason"], "requires_category": ["reason"], "reads_fields": ["reason"], "title": "Reasons don't overlap", "failure_title": "Reasons overlap", "too_few_title": "Reason overlap can't be judged", "metric": "Reviewed by a person in this version; the report lists near-duplicate reasons to start from", "why": "Zendesk warns that overlapping intents cause \"low-confidence or wrong topic detection\".", "fix": "Merge or redefine overlapping reasons so each covers one need.", "refs": ["zendesk-custom-intents", "xebia-contact-reasons"]}, {"id": "AI4", "band": "B", "dimension": "completeness", "reads_fields": ["resolution_note", "linked_article", "status"], "title": "Solutions are recorded", "failure_title": "Few cases record how they were solved", "metric": "Share of closed cases with a resolution note or linked article", "threshold": {"dir": "higher", "pass": 0.7, "warn": 0.3, "provisional": true}, "why": "AI agents answer from written knowledge. If solutions live only in agents' heads, there's nothing to ground an answer in.", "fix": "Require a resolution note or linked article at closure, and mine macros for missing articles.", "refs": ["intercom-knowledge-sources", "intercom-content", "agentforce-knowledge"]}, {"id": "AI5", "band": "A", "dimension": "fit for use", "requires_values": ["reason"], "requires_category": ["reason"], "reads_fields": ["reason"], "title": "Demand is concentrated enough to automate", "failure_title": "Demand is too scattered to automate easily", "too_few_title": "Demand spread can't be judged", "metric": "Share of cases with a real reason that fall in the ten most common reasons", "threshold": {"dir": "higher", "pass": 0.5, "warn": 0.3, "provisional": true}, "why": "Automation pays back fastest on frequent, repeated questions.", "fix": "Start with the top themes and leave the long tail to people.", "refs": []}, {"id": "AI6", "band": "A", "dimension": "fit for use", "requires_dates": ["created_at"], "reads_fields": ["created_at", "channel"], "title": "Volume meets published vendor minimums", "failure_title": "Volume is below some vendors' published minimums", "metric": "Total cases against the largest minimums a vendor has published, 20,000+ historical tickets and 2,000+ email or chat tickets a month", "why": "Some vendors need a minimum history to train. Most don't publish one, so ask.", "fix": "Ask each vendor for its minimum before a pilot.", "params": {"min_history_cases": 20000, "min_monthly_email_chat": 2000, "provisional": true}, "refs": ["forethought-faq"]}, {"id": "B11", "band": "B", "dimension": "completeness", "reads_fields": [], "title": "Bot conversations can be linked to later cases", "failure_title": "Bot conversations aren't linked to later cases", "warn_title": "Bot conversations can only be matched by account and timing", "metric": "Follow-up case IDs on each conversation (green); account plus conversation start and end times, so returns have to be matched (amber); neither in the export (not in export)", "why": "The audit asks what happened after the bot claimed a resolution. Without a way to reach from a conversation to the cases that followed it, a claimed resolution can't be confirmed or contradicted, and silence can't be told apart from success.", "fix": "Export the follow-up case IDs on each conversation. Failing that, export the account ID with the conversation's start and end times, which lets returns be matched by account and timing.", "refs": ["zendesk-follow-up", "dama-nl"], "outcomes": {"pass": "Each conversation carries the cases that followed it, so claimed resolutions can be checked directly.", "warn": "Conversations carry an account and start and end times, but no case links. Matching returns by timing alone isn't supported yet, so this export can't be audited. Every claimed resolution is reported as can't tell; export the follow-up case IDs and the audit runs.", "not_in_export": "This export doesn't contain the link between bot conversations and the cases that followed them. The link may well exist in your bot or your helpdesk; it isn't in these files.", "too_few": "Nothing in this file is marked as a resolution the bot claimed, so there is nothing for the audit to check. A bot conversations export records whether the bot claimed it resolved each conversation; a file with none of those is probably not one, or the claimed-resolution column has not been mapped.", "same_file": "This looks like the same file as the case export: same columns, same number of rows, same values where checked. The audit asks what happened in the cases *after* a bot conversation, so it needs the bot's own conversations, not the cases again."}, "too_few_title": "No claimed resolutions to audit", "same_file_title": "The bot file looks like the case file", "note": "The engine reports these words verbatim, and uses warn_title on the amber path, because the account and the timings are present and \"aren't linked\" would misdescribe the export. Only the green path is implemented. Amber is a limit of this tool, not a flaw in the data, so the use reports \"needs a human\" rather than amber \"usable with care\"."}, {"id": "T1", "band": "C", "dimension": "completeness", "reads_fields": ["wait_time"], "title": "Status changes are recorded", "failure_title": "Status changes aren't recorded", "warn_title": "Only total wait time is recorded", "metric": "Status changes in the change log (green); a customer-wait total on each case but no status changes (amber); neither (not in export)", "why": "Time in each status needs to know when each status started and ended. A total wait column gives one number per case, with no order and no way to see a case go back to pending twice.", "fix": "In Salesforce, turn on field history for Status and export Case History. In Zendesk, pull ticket audits or ticket events through the API. In Freshdesk, switch on the daily ticket activities export. Upload the result as the history file.", "refs": ["salesforce-field-history", "zendesk-durations"]}, {"id": "T2", "band": "B", "dimension": "consistency", "reads_fields": ["status"], "title": "Status trails hang together", "failure_title": "Status trails have gaps", "metric": "Share of cases with status changes whose every change starts from the status the last one ended on, and whose last change ends on the case's current status", "threshold": {"dir": "higher", "pass": 0.95, "warn": 0.8, "provisional": true}, "why": "A missing change means a stretch of time belongs to no status, or to the wrong one. A figure built on broken trails is short by exactly the time that went missing.", "fix": "Check that history tracking covers every status change, including ones made by automations, and that the export isn't filtered by date or by who made the change."}, {"id": "T3", "band": "A", "dimension": "fit for use", "reads_fields": ["status"], "title": "Every status has a meaning", "failure_title": "Some statuses have no meaning yet", "metric": "Every status in the change log is marked as working, waiting on the customer, waiting on someone else, paused or closed by the reader", "why": "Whether pending counts as the team's time is a decision, not a fact in the data. Nothing in an export says which statuses a team counts, so this tool suggests a grouping and the reader confirms it. Every time-in-status figure depends on that choice.", "fix": "Confirm or change the meaning of each status in the list under the mapping table."}, {"id": "T4", "band": "B", "dimension": "validity", "reads_fields": [], "title": "People and automations are told apart", "failure_title": "Can't tell people's changes from automations'", "metric": "A changed_by column in the change log saying whether a person or an automation made each change", "why": "Automations solve cases after a quiet spell and set statuses on a schedule. Without knowing who made a change, that time is counted as the team's work.", "fix": "Include the user or automation that made each change in the history export, as a column named changed_by."}], "uses": [{"id": "resolution", "title": "Resolution time analysis", "required": ["C1", "C4", "B4"], "optional": ["B5", "B6"]}, {"id": "transfers", "title": "Transfers and ownership", "required": ["C1", "C2"], "optional": ["C3", "B7"]}, {"id": "csat", "title": "CSAT and survey analysis", "required": ["C1", "B8"], "optional": ["B2"]}, {"id": "churn", "title": "Linking cases to churn", "required": ["C1", "B9", "B10"], "optional": ["C2"]}, {"id": "ai", "title": "AI self-help readiness", "required": ["AI1", "AI2", "AI4"], "optional": ["AI3", "AI5", "AI6", "B2", "B3"]}, {"id": "resolution_audit", "title": "Bot resolution audit", "required": ["B11"], "optional": [], "needs_file": "bot"}, {"id": "time_in_state", "title": "Time in each status", "required": ["C2", "T1", "T2", "T3"], "optional": ["C3", "T4"]}], "status_meanings": {"provisional": true, "groups": [{"id": "working", "label": "Team working"}, {"id": "waiting_customer", "label": "Waiting on the customer"}, {"id": "waiting_other", "label": "Waiting on someone else"}, {"id": "paused", "label": "Paused"}, {"id": "closed", "label": "Closed"}], "suggest": {"working": ["new", "open", "in progress", "assigned", "active"], "waiting_customer": ["pending", "awaiting customer", "waiting on customer", "awaiting reply", "waiting for customer"], "waiting_other": ["on hold", "on-hold", "hold", "escalated", "waiting on third party"], "paused": ["snoozed", "paused"], "closed": ["solved", "closed", "resolved", "done", "completed"]}}, "signals": [{"id": "slow_passed", "title": "Slow and passed-around cases", "requires_dates": ["created_at", "closed_at"], "unlocked_by_uses": ["transfers", "resolution"], "params": {"slow_days": 30, "min_owners": 3, "provisional": true}, "shows": "Cases open more than 30 days with three or more owners, by group", "disclaimer": "The one service signal worth watching. Not proof that it causes churn."}, {"id": "handoff", "title": "Handed off versus held", "requires_dates": ["created_at", "closed_at"], "unlocked_by_uses": ["transfers"], "shows": "Resolution time and CSAT for cases kept by one owner versus handed on", "disclaimer": "Harder cases get handed on, so this isn't a fair comparison of teams."}, {"id": "theme_movers", "title": "Theme movers", "requires_dates": ["created_at"], "unlocked_by_any_check": ["AI1", "B2"], "requires_values": ["reason"], "requires_category": ["reason"], "params": {"min_cases_per_reason": 30, "recent_days": 91, "min_prior_days": 28, "provisional": true}, "shows": "Reasons rising or falling in the most recent quarter against the rest of the export", "disclaimer": "Shows what is moving, not why."}, {"id": "open_risk", "title": "Open work at risk", "requires_dates": ["created_at", "closed_at"], "unlocked_by_uses": ["resolution"], "requires_fields": ["last_update_at"], "shows": "Open cases older than 70% of closed cases took to resolve", "disclaimer": "Not a prediction of which customers will leave."}, {"id": "exit_events", "title": "Exit events", "requires_fields": ["exit_event"], "shows": "Cancellations and similar events logged in cases, for whoever owns retention", "disclaimer": "A commercial warning recorded in support, not something support caused."}, {"id": "self_help", "title": "AI self-help candidates", "requires_dates": ["created_at", "closed_at"], "unlocked_by_uses": ["ai"], "requires_values": ["reason"], "requires_category": ["reason"], "shows": "Reasons that are frequent, quick, single-owner and documented", "disclaimer": "A shortlist to test, not a deflection forecast."}, {"id": "keep_human", "title": "Keep-a-human themes", "requires_dates": ["created_at", "closed_at"], "unlocked_by_uses": ["ai", "transfers"], "requires_values": ["reason"], "requires_category": ["reason"], "shows": "Reasons with long resolution times or many owners", "disclaimer": "Where automation is most likely to frustrate customers."}], "cautions": {"conflicting_case_field": {"applies_to_reads": ["conflicting_field"], "title": "A column mapped as a case field changes between comments", "text": "This reads a field whose value differs between a case's own comment rows, so the collapse kept the first value and dropped the rest. Either that column holds a value per comment rather than per case, in which case map it to a comment field, or something writes it per row and the number here is built on one row's answer."}, "dropped_comment_rows": {"applies_to_reads": ["comment_text", "comment_count"], "title": "Comment rows were dropped as identical", "text": "Rows identical in every column were dropped before this was measured, so the comment counts are a floor rather than a count. This often means the export carries no comment ID or timestamp: two short replies sent at the same minute, such as \"Thanks\" twice, then look like one row sent twice. Dropping them changes no case: each is still there once, with the same dates, owner and reason."}}, "resolution_audit": {"params": {"provisional": true, "return_windows_days": [7, 14, 30], "escalation_within_minutes": 60, "normalise_reasons": true}, "disclaimer": "\"Not contradicted\" means silence, not success. It records only that no follow-up case appeared in the window: the customer may have given up, gone elsewhere, or left. Never report it as a resolution rate."}, "drivers": {"survives_label": "still associated", "disclaimer": "These are associations, not causes. The export has no date for when an account decided to leave, so cases raised after that decision are counted too: a billing or cancellation case is often what leaving looks like, not why it happened. And with {tested} flags each tested at 95% confidence, one can clear the bar by chance."}, "column_name_sources": {"zendesk": "zendesk-ticket-object", "freshdesk": "freshdesk-api", "intercom": "intercom-conversation", "hubspot": "hubspot-tickets", "jira_service_management": "jira-issue-fields"}, "comment_column_sources": {"zendesk": "zendesk-ticket-comments", "freshdesk": "freshdesk-api", "intercom": "intercom-conversation-part", "intercom_author": "intercom-conversation-part-author", "jira_service_management": "jsm-request-comments", "hubspot": "hubspot-notes"}, "vendor_questions": ["How do you define a resolution, and how do you count reopens?", "Do you report containment separately from resolution?", "What minimum ticket history and monthly volume do you need?", "Do you learn from our past tickets, our knowledge articles, or both?", "What happens when our reasons or tags overlap?", "Who grades the resolutions, you or us?"], "refs": {"dama-nl": {"title": "DAMA NL, Dimensions of Data Quality", "url": "https://dama-nl.org/wp-content/uploads/2020/09/DDQ-Dimensions-of-Data-Quality-Research-Paper-version-1.2-d.d.-3-Sept-2020.pdf"}, "zendesk-exports": {"title": "Zendesk, exporting ticket data", "url": "https://support.zendesk.com/hc/en-us/articles/4408886165402"}, "zendesk-ticket-metrics": {"title": "Zendesk, ticket metrics API", "url": "https://developer.zendesk.com/api-reference/ticketing/tickets/ticket_metrics/"}, "zendesk-durations": {"title": "Zendesk, time duration metrics", "url": "https://support.zendesk.com/hc/en-us/articles/4408834848154-About-native-Support-time-duration-metrics"}, "zendesk-follow-up": {"title": "Zendesk, follow-up tickets", "url": "https://support.zendesk.com/hc/en-us/articles/8421655952026-Understanding-follow-up-tickets"}, "zendesk-custom-intents": {"title": "Zendesk, custom intents", "url": "https://support.zendesk.com/hc/en-us/articles/8718789695002-Personalizing-intelligent-triage-by-creating-custom-intents"}, "freshdesk-export": {"title": "Freshdesk, ticket export", "url": "https://support.freshdesk.com/support/solutions/articles/225158"}, "salesforce-field-history": {"title": "Salesforce, field history tracking", "url": "https://developer.salesforce.com/docs/atlas.en-us.securityImplGuide.meta/securityImplGuide/tracking_field_history.htm"}, "spotsaas-disposition": {"title": "Spotsaas, disposition taxonomy", "url": "https://www.spotsaas.com/resources/call-center-software/disposition-taxonomy"}, "mosaic-categorisation": {"title": "Mosaic, ticket categorisation", "url": "https://getmosaic.ai/blog/support-ticket-categorization-best-practices"}, "supportbench-taxonomy": {"title": "Supportbench, support taxonomy", "url": "https://www.supportbench.com/building-support-taxonomy-tag-tickets-product-insights/"}, "xebia-contact-reasons": {"title": "Xebia, categorising contact reasons", "url": "https://xebia.com/blog/four-practical-tips-on-how-to-categorize-contact-reasons/"}, "intercom-knowledge-sources": {"title": "Intercom, knowledge sources for AI agents", "url": "https://www.intercom.com/help/en/articles/9440354-knowledge-sources-to-power-ai-agents-and-self-serve-support"}, "intercom-content": {"title": "Intercom, optimising content for Fin", "url": "https://www.intercom.com/help/en/articles/7860255-optimizing-content-for-fin"}, "agentforce-knowledge": {"title": "Salesforce, Agentforce and Knowledge", "url": "https://help.salesforce.com/s/articleView?id=004333412&language=en_US&type=1"}, "forethought-faq": {"title": "Forethought FAQ", "url": "https://forethought.ai/faq"}, "zendesk-ticket-object": {"title": "Zendesk, Ticket object reference", "url": "https://developer.zendesk.com/api-reference/ticketing/tickets/tickets/"}, "freshdesk-api": {"title": "Freshdesk, API reference (Tickets)", "url": "https://developers.freshdesk.com/api/"}, "intercom-conversation": {"title": "Intercom, Conversation object reference", "url": "https://developers.intercom.com/docs/references/rest-api/api.intercom.io/conversations/conversation"}, "hubspot-tickets": {"title": "HubSpot, Tickets API guide", "url": "https://developers.hubspot.com/docs/api-reference/legacy/crm/objects/tickets/guide"}, "jira-issue-fields": {"title": "Atlassian, Jira expressions type reference (Issue)", "url": "https://developer.atlassian.com/cloud/jira/platform/jira-expressions-type-reference/"}, "zendesk-ticket-comments": {"title": "Zendesk, Ticket Comments API", "url": "https://developer.zendesk.com/api-reference/ticketing/tickets/ticket_comments/"}, "intercom-conversation-part": {"title": "Intercom, Conversation Part model", "url": "https://developers.intercom.com/docs/references/rest-api/api.intercom.io/models/conversation_part"}, "intercom-conversation-part-author": {"title": "Intercom, Conversation Part Author model", "url": "https://developers.intercom.com/docs/references/rest-api/api.intercom.io/models/conversation_part_author"}, "jsm-request-comments": {"title": "Atlassian, Jira Service Management request comments (CommentDTO)", "url": "https://developer.atlassian.com/cloud/jira/service-desk/rest/api-group-request/"}, "hubspot-notes": {"title": "HubSpot, Notes engagement properties", "url": "https://developers.hubspot.com/docs/guides/api/crm/engagements/notes"}, "mazor-response-bias": {"title": "Mazor et al., survey response bias", "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC1464019/"}, "catalog-confounding": {"title": "Catalog of Bias, confounding", "url": "https://catalogofbias.org/biases/confounding/"}}};
+const RULES = {"meta": {"version": "0.15.0", "status": "draft", "updated": "2026-12-20", "outcomes": {"pass": {"label": "Green", "text": "The data supports this."}, "warn": {"label": "Amber", "text": "Usable with care. The reason says what to watch."}, "fail": {"label": "Red", "text": "Don't build on this yet."}, "not_in_export": {"label": "Not in export", "text": "The export doesn't contain this. Not a judgement on your system."}, "needs_human": {"label": "Needs a human", "text": "Can't be judged automatically. The report says what to look at."}, "too_few": {"label": "Too few to judge", "text": "The column holds some values, but too few to judge anything from. The reason says how many it found."}, "ambiguous_dates": {"label": "Date order unclear", "text": "A date column could be read day-first or month-first and nothing in it settles which. Choose the order in the mapping table and this can be judged."}, "free_text": {"label": "Looks like free text", "text": "The column mapped to this field holds free text rather than a short repeated label, so it can't be judged as one. The reason says what it found and where the column probably belongs."}}, "build": "unstamped"}, "evidence_floor": {"min_cases": 30, "min_share": 0.05, "provisional": true}, "echo": {"max_chars": 40, "max_examples": 3}, "category_free_text": {"max_unique_share": 0.5, "max_avg_words": 5, "provisional": true, "title": "{field} looks like free text", "text": "{field} is mapped to \u201c{column}\u201d, which holds {distinct} distinct values across {cases} cases, averaging {words} words each. A category field needs a short label repeated across many cases, so this can't be judged as one. If the column is an agent's write-up, map it to Resolution note instead, where long text is what's expected."}, "date_order": {"two_digit_year_pivot": 70, "century_rule": "two-digit years 00-69 read as 2000-2069, and 70-99 as 1970-1999", "min_readable_share": 0.5, "title": "{field} date order is unclear", "mixed_title": "{field} holds two date formats", "ambiguous": "{field} is mapped to \u201c{column}\u201d, whose dates are written as three numbers with no month name and no four-digit year first. Every one of the {examined} values read could be either day-first or month-first, so nothing in the column settles it. Choose the order in the mapping table and the checks that read dates will run.", "unreadable_title": "{field} dates could not be read", "unreadable": "{field} is mapped to \u201c{column}\u201d, where only {readable} of {values} non-blank values parse as a date, in any format this reads. The rest are not dates it recognises, so the checks that need them are held back rather than given a column of gaps. An unreadable value is not a missing one, and reporting it as missing is what this replaces.", "inferred": "{field} is mapped to \u201c{column}\u201d, where nothing settles the order on its own, so it is read the same way as {from}, which the file does settle. Change it in the mapping table if that is wrong.", "mixed": "{field} is mapped to \u201c{column}\u201d, which holds both orders: some values are only valid read day-first and others only month-first. That is two date formats in one column rather than one order to choose, so it needs fixing in the export before these dates can be read."}, "status_words": {"provisional": true, "closed": ["solved", "closed", "resolved", "done", "complete", "completed", "gel\u00f6st", "geschlossen", "erledigt", "abgeschlossen", "ferm\u00e9", "ferm\u00e9e", "r\u00e9solu", "r\u00e9solue", "cl\u00f4tur\u00e9", "cl\u00f4tur\u00e9e", "termin\u00e9", "termin\u00e9e", "gesloten", "opgelost", "afgehandeld", "voltooid", "\u00eenchis", "\u00eenchis\u0103", "rezolvat", "rezolvat\u0103", "finalizat", "finalizat\u0103", "cerrado", "cerrada", "resuelto", "resuelta", "chiuso", "chiusa", "risolto", "risolta", "fechado", "fechada", "resolvido", "resolvida"], "negations": ["not", "never", "no", "nicht", "nie", "non", "pas", "niet", "nooit", "nu", "n\u00e3o"], "fillers": ["yet", "longer", "noch", "encore", "nog", "\u00eenc\u0103", "todav\u00eda", "ancora", "ainda"]}, "placeholders": ["", "n/a", "na", "none", "null", "-", "--", "tbc", "tbd", "unknown", "other", "general", "misc", "miscellaneous", "not set", "(blank)"], "junk_text": ["help", "urgent", "question", "issue", "problem", "re:", "fw:", "hi", "hello", "support", "asap", "query"], "team_words": ["tier", "l1", "l2", "l3", "team", "escalated", "escalation", "queue", "transfer", "transferred", "backlog"], "fields": {"case_id": {"label": "Case ID", "shape": "id", "required": true, "synonyms": ["case id", "ticket id", "id", "case number", "ticket number", "casenumber", "conversation id", "hs object id", "issue key", "ticket key"]}, "created_at": {"label": "Created", "shape": "date", "required": true, "synonyms": ["created", "created at", "created date", "opened", "date opened", "createddate"]}, "closed_at": {"label": "Closed", "shape": "date", "required": true, "synonyms": ["closed", "closed at", "closed date", "solved at", "resolved at", "date closed", "closeddate", "resolution date", "resolutiondate"]}, "status": {"label": "Status", "shape": "category", "required": true, "synonyms": ["status", "state", "hs pipeline stage"]}, "owner": {"label": "Owner", "shape": "category", "synonyms": ["owner", "assignee", "agent", "case owner", "assigned to", "ownerid", "assignee id", "responder id", "admin assignee id"], "means": "who the case is assigned to", "unlocks": "the routing-quality check B1, and the per-owner signals once history or an owner count is present"}, "group": {"label": "Group or queue", "shape": "category", "synonyms": ["group", "queue", "team", "department", "group id", "team assignee id"], "means": "the team or queue holding the case", "unlocks": "routing quality B1, the escalation cross-check B7, and the by-group breakdown in the slow-cases and open-work signals"}, "reason": {"label": "Contact reason", "shape": "category", "synonyms": ["reason", "category", "case reason", "contact reason", "disposition", "type", "topic", "hs ticket category"], "means": "why the customer got in touch", "unlocks": "every theme question: catch-all share B2, near-duplicate reasons B3, team-type reasons AI2, theme movers, self-help and keep-a-human"}, "subject": {"label": "Subject", "shape": "text", "synonyms": ["subject", "title", "summary"], "means": "the case's one-line summary", "unlocks": "usable customer wording AI1, and the billing churn driver"}, "description": {"label": "Description", "shape": "text", "synonyms": ["description", "body", "first message", "details", "description text", "content"], "means": "the customer's first message", "unlocks": "usable customer wording AI1"}, "account_id": {"label": "Account", "shape": "id", "file": "both", "synonyms": ["account", "account id", "organization", "organisation", "company", "customer id", "accountid", "organization id", "company id"], "means": "which customer the case belongs to", "unlocks": "account linkage B9, and every churn driver, none of which can run without cases grouped by account"}, "account_size": {"label": "Account size", "shape": "category", "file": "both", "synonyms": ["account size", "size", "tier", "plan", "seats band", "segment size"], "means": "the account's size, plan or tier band", "unlocks": "stratification B10, so case volume can be told apart from a real churn driver"}, "segment": {"label": "Product or segment", "shape": "category", "file": "both", "synonyms": ["product", "segment", "product line", "region"], "means": "the product line or region", "unlocks": "stratification B10, and it is preferred over account size as the churn control"}, "channel": {"label": "Channel", "shape": "category", "synonyms": ["channel", "origin", "via", "source"], "means": "how the case arrived", "unlocks": "the email and chat volume estimate AI6, and the phone-contact churn driver"}, "priority": {"label": "Priority", "shape": "category", "synonyms": ["priority", "severity", "hs ticket priority"], "means": "the case's priority or severity", "unlocks": "the high-priority churn driver"}, "reopen_count": {"label": "Reopens", "shape": "number", "synonyms": ["reopens", "reopen count", "times reopened"], "means": "how many times the case was reopened", "unlocks": "reopen history C2 and B6, and the reopened-case churn driver"}, "follow_up_of": {"label": "Follow-up of", "shape": "id", "synonyms": ["follow up of", "follow-up of", "parent case", "related case"], "means": "ID of the original case", "unlocks": "repeat contact after closure B6, which reopen counts on their own miss"}, "escalated": {"label": "Escalated flag", "shape": "flag", "synonyms": ["escalated", "is escalated", "isescalated", "fr escalated"], "means": "whether the case was escalated", "unlocks": "the escalation-flag check B7, which holds the flag up against what history shows"}, "owner_changes": {"label": "Owners count", "shape": "number", "synonyms": ["owner changes", "assignee stations", "assignees", "owner count"], "means": "how many owners the case passed through", "unlocks": "counts-only history C2, and the handoff and slow-and-passed-around signals where there is no change log"}, "group_changes": {"label": "Groups count", "shape": "number", "synonyms": ["group changes", "group stations", "groups", "queue changes"], "means": "how many teams or queues the case passed through", "unlocks": "counts-only history C2"}, "wait_time": {"label": "Customer wait time", "shape": "number", "synonyms": ["requester wait minutes", "requester wait time", "on hold time", "pending time", "wait time", "wait minutes"], "means": "time the case spent waiting on the customer", "unlocks": "the resolution-time caveat B5, which says whether slow really means slow"}, "resolution_note": {"label": "Resolution note", "shape": "text", "synonyms": ["resolution", "resolution note", "solution", "resolution notes", "close notes"], "means": "how the case was solved", "unlocks": "the solution-record check AI4, and the documented share on self-help candidates"}, "linked_article": {"label": "Linked article", "shape": "id", "synonyms": ["article", "linked article", "kb article", "macro", "knowledge article"], "means": "the knowledge article or macro used", "unlocks": "the solution-record check AI4"}, "last_update_at": {"label": "Last update", "shape": "date", "synonyms": ["last update", "last updated", "last public update", "updated at", "last modified", "updated"], "means": "when the case last changed", "unlocks": "the open-work-at-risk signal; derived from the latest public comment when no column carries it"}, "csat_score": {"label": "CSAT score", "shape": "number", "synonyms": ["csat", "satisfaction", "csat score", "satisfaction rating", "rating", "conversation rating"], "means": "the survey score the customer gave", "unlocks": "survey coverage B8, the CSAT column on the handoff signal, and the low-CSAT churn driver"}, "churned": {"label": "Churned", "shape": "flag", "synonyms": ["churned", "churn", "cancelled", "lost"], "means": "whether the account later left", "unlocks": "every churn driver; without an outcome column no case pattern can be tested against one"}, "exit_event": {"label": "Exit event", "shape": "category", "synonyms": ["exit event", "cancellation", "deregistration"], "means": "a cancellation or similar event logged on the case", "unlocks": "the exit-events signal, for whoever owns retention"}, "comment_id": {"label": "Comment ID", "shape": "id", "level": "comment", "synonyms": ["comment id", "note id", "conversation part id", "comment number", "reply id"], "means": "the comment's own identifier", "unlocks": "an exact comment count: without one, two short replies sent in the same minute look like one row sent twice, so the counts are a floor"}, "comment_body": {"label": "Comment body", "shape": "text", "level": "comment", "synonyms": ["comment body", "comment body text", "comment text", "comment plain body", "comment html body", "note body", "note body text", "hs note body", "public comment body", "reply body"], "means": "the comment's text", "unlocks": "customer wording from the comments AI1, and the billing churn driver, in exports where the subject and description are empty"}, "comment_at": {"label": "Comment time", "shape": "date", "level": "comment", "synonyms": ["comment at", "comment created at", "comment created", "comment time", "comment date", "note created at", "note at", "hs timestamp", "reply created at", "conversation part created at"], "means": "when the comment was posted", "unlocks": "comment ordering, and the last-update derivation when no case column carries it"}, "comment_author": {"label": "Comment author", "shape": "category", "level": "comment", "synonyms": ["comment author", "comment author id", "comment user id", "note author", "note user id", "hubspot owner id", "comment created by", "reply author"], "means": "who wrote the comment", "unlocks": "nothing yet: it is read and kept with each comment, but no check reads it"}, "comment_author_type": {"label": "Comment author type", "shape": "category", "level": "comment", "synonyms": ["comment author type", "author type", "comment author kind", "note author type", "commenter type"], "means": "whether an agent or the customer wrote it", "unlocks": "nothing yet: it is read and kept with each comment, but no check reads it"}, "comment_public": {"label": "Comment is public", "shape": "flag", "level": "comment", "synonyms": ["comment public", "comment is public", "is public comment", "public comment", "comment visible to customer", "jsd public"], "guess_requires_word": ["public", "published", "visible", "external"], "means": "whether the customer could see the comment, true meaning public", "unlocks": "a last update taken from the latest public comment rather than from an internal note"}, "comment_private": {"label": "Comment is internal", "shape": "flag", "level": "comment", "synonyms": ["comment private", "comment is private", "comment internal", "comment is internal", "internal note", "private note", "note private", "is internal comment"], "guess_requires_word": ["private", "internal", "hidden"], "means": "whether the comment is an internal note, true meaning internal", "unlocks": "the same question as comment is public, read the other way round"}, "bot_conversation_id": {"label": "Bot conversation ID", "shape": "id", "file": "bot", "synonyms": ["bot conversation id", "conversation id", "bot chat id", "chat id", "session id"]}, "bot_started_at": {"label": "Bot conversation started", "shape": "date", "file": "bot", "synonyms": ["started at", "bot started at", "conversation started at"]}, "bot_ended_at": {"label": "Bot conversation ended", "shape": "date", "file": "bot", "synonyms": ["ended at", "bot ended at", "conversation ended at"]}, "bot_intent": {"label": "Bot intent", "shape": "category", "file": "bot", "synonyms": ["intent", "bot intent", "detected intent", "detected theme"]}, "bot_claimed_resolved": {"label": "Bot claimed resolved", "shape": "flag", "file": "bot", "synonyms": ["claimed resolved", "bot claimed resolved", "claimed resolution"]}, "bot_customer_message": {"label": "Customer message", "shape": "text", "file": "bot", "synonyms": ["customer message", "first message", "customer wording", "utterance"]}, "bot_reopens": {"label": "Bot conversation reopens", "shape": "number", "file": "bot", "synonyms": ["reopens", "reopen count", "times reopened"]}, "bot_linked_cases": {"label": "Linked cases", "shape": "id", "file": "bot", "synonyms": ["linked case ids", "linked cases", "linked case id", "bot linked cases"]}}, "csat_text": {"good": ["good", "satisfied", "positive", "happy", "great"], "bad": ["bad", "unsatisfied", "dissatisfied", "negative", "unhappy", "poor"], "no_response": ["offered", "unoffered", "not offered", "sent", "pending", "no response"]}, "history_columns": {"case_id": {"required": true, "synonyms": ["case id", "ticket id", "issue key", "issue id", "caseid", "parent id", "ticket", "case"]}, "changed_at": {"required": true, "synonyms": ["changed at", "change date", "changed date", "created date", "created at", "created", "timestamp", "date", "edit date"]}, "field": {"required": true, "synonyms": ["field", "field name", "field changed"]}, "new_value": {"required": true, "synonyms": ["new value", "to string", "to", "value", "newvalue"]}, "old_value": {"required": false, "synonyms": ["old value", "previous value", "from string", "from", "oldvalue"]}, "changed_by": {"required": false, "synonyms": ["changed by", "author", "author id", "created by id", "created by", "updated by", "actor"]}}, "checks": [{"id": "C1", "band": "C", "dimension": "completeness", "reads_fields": ["case_id", "created_at", "closed_at", "status"], "title": "Core columns are present", "failure_title": "Core columns are missing", "metric": "Share of the four core fields (case ID, created, closed, status) found in the export", "threshold": {"dir": "higher", "pass": 1.0, "warn": 0.75}, "why": "Case ID, opened, closed and status underpin every other check and signal.", "fix": "Add the missing columns to the export. All major helpdesks have them as standard fields.", "refs": ["dama-nl"]}, {"id": "C2", "band": "C", "dimension": "completeness", "reads_fields": ["owner_changes", "group_changes", "reopen_count"], "title": "Case history is available", "failure_title": "Only a final-state snapshot", "metric": "History file present with its columns recognised (green), present but unreadable (needs a human), count columns only (amber), neither (not in export)", "why": "Without history you can't see transfers, reopens or how long cases sat with each team. Standard CSV exports usually leave it out.", "fix": "In Zendesk, add ticket metrics fields or pull ticket audits through the API. In Salesforce, turn on field history for Owner and Status and export Case History.", "refs": ["zendesk-exports", "freshdesk-export", "zendesk-ticket-metrics"]}, {"id": "C3", "band": "C", "dimension": "timeliness", "requires_dates": ["created_at"], "reads_fields": ["created_at"], "title": "History covers the period analysed", "failure_title": "History is shorter than the period analysed", "metric": "Share of cases created after history tracking began", "threshold": {"dir": "higher", "pass": 0.95, "warn": 0.6, "provisional": true}, "why": "Salesforce keeps field history for up to 18 months, and only from when tracking was switched on. Older cases look as if they never moved.", "fix": "Limit analysis to the period history covers, or extend retention.", "refs": ["salesforce-field-history"]}, {"id": "C4", "band": "C", "dimension": "uniqueness", "reads_fields": ["case_id"], "title": "Each case appears once", "failure_title": "Cases appear more than once", "warn_title": "Some cases appear more than once", "conflict_title": "A column mapped as a case field changes between comments", "conflict_fix": "Map that column to a comment field instead, or leave it unmapped. If it really is a case field, find what writes a different value per comment row: the collapse keeps the first value it sees for each case and drops the rest.", "metric": "One row per case: share of rows whose case ID appears more than once. One row per comment: share of cases whose case-level columns disagree between their rows.", "threshold": {"dir": "lower", "pass": 0.0, "warn": 0.01, "provisional": true}, "why": "Two rows for one case inflate volume and distort every rate. A repeated case ID is only that, though, when the export is one row per case. An export with one row per comment or email repeats the case fields on every row by design: case uniqueness still holds once the rows are collapsed, so resolution time, counts and rates are unaffected, and the shape is named rather than failed. What can still go wrong there is a dirty collapse, where two rows of one case claim different owners or statuses and one of them has to be discarded. That is what this measures in a comment export.", "fix": "In a one-row-per-case export, deduplicate on case ID and check whether the export joined a one-to-many table. In a one-row-per-comment export, nothing here needs fixing unless a case's rows disagree; then find what writes a case field per comment row, because the collapse keeps the first value and drops the rest.", "note": "Rows identical in every column are dropped before this is measured, in either shape, and reported in what was read. In a one-row-per-case export they are also a repeated case ID, so they count here. In a one-row-per-comment export they do not: they often mean the export carries no comment ID or timestamp, so two short replies look identical, and that is a reason to treat the comment counts as a floor rather than to distrust the cases.", "refs": ["dama-nl"]}, {"id": "B1", "band": "B", "dimension": "completeness", "reads_fields": ["owner", "group", "reason"], "title": "Routing fields are genuinely filled", "failure_title": "Routing fields are mostly empty or placeholders", "metric": "Lowest real fill rate across owner, group and reason (placeholders like \"N/A\" and \"Other\" count as empty)", "threshold": {"dir": "higher", "pass": 0.9, "warn": 0.6, "provisional": true}, "why": "A field that is mostly \"N/A\" or \"Other\" is empty in practice, however full it looks.", "fix": "Make the field required at closure and remove placeholder defaults.", "refs": ["dama-nl"]}, {"id": "B2", "band": "B", "dimension": "validity", "requires_category": ["reason"], "reads_fields": ["reason"], "title": "Reasons aren't dominated by a catch-all", "failure_title": "A catch-all reason swallows too many cases", "metric": "Share of cases whose reason is blank or a catch-all such as \"Other\" or \"General\"", "threshold": {"dir": "lower", "pass": 0.1, "warn": 0.2, "provisional": true}, "why": "Whatever sits in \"Other\" is invisible to reporting and to any AI trained on your reasons.", "fix": "Sample the catch-all, split its biggest themes into new reasons, and remove \"Other\" as a default.", "refs": ["spotsaas-disposition", "mosaic-categorisation"], "note": "Practitioner rules of thumb only. No research-grade threshold exists."}, {"id": "B3", "band": "B", "dimension": "consistency", "requires_values": ["reason"], "requires_category": ["reason"], "reads_fields": ["reason"], "title": "Reason codes are a tidy set", "failure_title": "Reason codes have sprawled", "too_few_title": "Reason codes can't be judged", "metric": "Near-duplicate reason pairs (green none, amber up to 3) and share of reasons used fewer than 5 times", "why": "Duplicates like \"SSO\" and \"Single sign-on\" split one issue in two and make trends meaningless.", "fix": "Merge near-duplicates, retire rarely used values, and keep each level to a handful of options.", "refs": ["supportbench-taxonomy", "xebia-contact-reasons"]}, {"id": "B4", "band": "B", "dimension": "consistency", "requires_dates": ["created_at", "closed_at"], "reads_fields": ["created_at", "closed_at", "status"], "title": "Dates make sense", "failure_title": "Impossible dates found", "metric": "Share of cases closed before they were created, or with a status that contradicts the close date", "threshold": {"dir": "lower", "pass": 0.005, "warn": 0.02, "provisional": true}, "why": "One bad date can wreck an average resolution time.", "fix": "Find the automation or import writing bad dates, and exclude affected cases until fixed.", "refs": ["dama-nl"]}, {"id": "B5", "band": "B", "dimension": "validity", "reads_fields": ["wait_time"], "title": "Resolution time separates customer wait", "failure_title": "Can't separate customer wait from agent work", "metric": "A customer-wait or on-hold time field is present and filled", "why": "Zendesk's full resolution time includes pending time and runs to the last solve. Without a wait field, \"slow\" may just mean \"waiting on the customer\".", "fix": "Add requester-wait or on-hold time to the export.", "refs": ["zendesk-durations"]}, {"id": "B6", "band": "B", "dimension": "validity", "reads_fields": ["reopen_count", "follow_up_of"], "title": "Reopens can be counted", "failure_title": "Reopens are invisible", "metric": "Reopen count present (amber); plus follow-up cases linked to originals (green)", "why": "In Zendesk, a reply to a closed ticket creates a new follow-up ticket instead of a reopen, so reopen counts miss repeat contacts.", "fix": "Include the reopens metric and link follow-up tickets to their originals.", "refs": ["zendesk-follow-up"]}, {"id": "B7", "band": "B", "dimension": "validity", "reads_fields": ["escalated", "group"], "title": "The escalation flag is actually used", "failure_title": "The escalation flag is rarely set", "metric": "Share of cases flagged, compared with the share that history shows moving to engineering or tier 3", "why": "A flag that's almost never set usually means nobody sets it, not that nothing happens.", "fix": "Set the flag automatically from the routing event, or stop reporting on it.", "refs": []}, {"id": "B8", "band": "B", "dimension": "completeness", "reads_fields": ["csat_score", "status"], "title": "Survey scores are linked to cases", "failure_title": "Few closed cases carry a survey score", "metric": "Share of closed cases with a CSAT score", "threshold": {"dir": "higher", "pass": 0.15, "warn": 0.05, "provisional": true}, "why": "Survey analysis needs enough linked responses, and the happiest customers answer most, so low coverage hides real gaps.", "fix": "Link survey responses to case IDs; compare who responds with who doesn't before modelling.", "refs": ["mazor-response-bias"]}, {"id": "B9", "band": "B", "dimension": "completeness", "reads_fields": ["account_id"], "title": "Cases link to accounts", "failure_title": "Many cases have no account", "metric": "Share of cases with a real account ID", "threshold": {"dir": "higher", "pass": 0.95, "warn": 0.8, "provisional": true}, "why": "Churn analysis happens at account level. Unlinked cases drop out silently.", "fix": "Require an account on every case, or match on contact email domain.", "refs": ["dama-nl"]}, {"id": "B10", "band": "B", "dimension": "completeness", "reads_fields": ["account_size", "segment"], "title": "You can control for account size or product", "failure_title": "Nothing to control for", "metric": "Account size or product/segment present and filled on 90% of cases", "threshold": {"dir": "higher", "pass": 0.9, "warn": 0.6, "provisional": true}, "why": "Bigger, busier accounts raise more cases and behave differently. Without a size or segment field, every apparent driver is confounded.", "fix": "Join account size band and product to the export.", "refs": ["catalog-confounding"]}, {"id": "AI1", "band": "B", "dimension": "completeness", "reads_fields": ["subject", "description", "comment_body"], "title": "Customers' words are captured", "failure_title": "Little usable customer text", "metric": "Share of cases whose subject or description has five or more words and isn't a stock phrase", "threshold": {"dir": "higher", "pass": 0.8, "warn": 0.5, "provisional": true}, "why": "Without the customer's own words you can't discover what they want, the first job of any AI self-help project.", "fix": "Include the first customer message. Zendesk CSV exports leave out descriptions, so use JSON or the API.", "refs": ["zendesk-exports"], "reads": ["comment_text"]}, {"id": "AI2", "band": "B", "dimension": "validity", "requires_values": ["reason"], "requires_category": ["reason"], "reads_fields": ["reason"], "title": "Reasons describe customer needs", "failure_title": "Reasons describe teams, not customers", "too_few_title": "Reason wording can't be judged", "metric": "Share of volume whose reason names a team, tier or process (\"Tier 2\", \"Escalated\")", "threshold": {"dir": "lower", "pass": 0.1, "warn": 0.3, "provisional": true}, "why": "A reason like \"Tier 2\" tells a bot nothing about what the customer wanted. AI intents must describe the customer's need.", "fix": "Keep routing in routing fields and rewrite reasons as customer needs.", "refs": ["zendesk-custom-intents"]}, {"id": "AI3", "band": "B", "dimension": "consistency", "requires_values": ["reason"], "requires_category": ["reason"], "reads_fields": ["reason"], "title": "Reasons don't overlap", "failure_title": "Reasons overlap", "too_few_title": "Reason overlap can't be judged", "metric": "Reviewed by a person in this version; the report lists near-duplicate reasons to start from", "why": "Zendesk warns that overlapping intents cause \"low-confidence or wrong topic detection\".", "fix": "Merge or redefine overlapping reasons so each covers one need.", "refs": ["zendesk-custom-intents", "xebia-contact-reasons"]}, {"id": "AI4", "band": "B", "dimension": "completeness", "reads_fields": ["resolution_note", "linked_article", "status"], "title": "Solutions are recorded", "failure_title": "Few cases record how they were solved", "metric": "Share of closed cases with a resolution note or linked article", "threshold": {"dir": "higher", "pass": 0.7, "warn": 0.3, "provisional": true}, "why": "AI agents answer from written knowledge. If solutions live only in agents' heads, there's nothing to ground an answer in.", "fix": "Require a resolution note or linked article at closure, and mine macros for missing articles.", "refs": ["intercom-knowledge-sources", "intercom-content", "agentforce-knowledge"]}, {"id": "AI5", "band": "A", "dimension": "fit for use", "requires_values": ["reason"], "requires_category": ["reason"], "reads_fields": ["reason"], "title": "Demand is concentrated enough to automate", "failure_title": "Demand is too scattered to automate easily", "too_few_title": "Demand spread can't be judged", "metric": "Share of cases with a real reason that fall in the ten most common reasons", "threshold": {"dir": "higher", "pass": 0.5, "warn": 0.3, "provisional": true}, "why": "Automation pays back fastest on frequent, repeated questions.", "fix": "Start with the top themes and leave the long tail to people.", "refs": []}, {"id": "AI6", "band": "A", "dimension": "fit for use", "requires_dates": ["created_at"], "reads_fields": ["created_at", "channel"], "title": "Volume meets published vendor minimums", "failure_title": "Volume is below some vendors' published minimums", "metric": "Total cases against the largest minimums a vendor has published, 20,000+ historical tickets and 2,000+ email or chat tickets a month", "why": "Some vendors need a minimum history to train. Most don't publish one, so ask.", "fix": "Ask each vendor for its minimum before a pilot.", "params": {"min_history_cases": 20000, "min_monthly_email_chat": 2000, "provisional": true}, "refs": ["forethought-faq"]}, {"id": "B11", "band": "B", "dimension": "completeness", "reads_fields": [], "title": "Bot conversations can be linked to later cases", "failure_title": "Bot conversations aren't linked to later cases", "warn_title": "Bot conversations can only be matched by account and timing", "metric": "Follow-up case IDs on each conversation (green); account plus conversation start and end times, so returns have to be matched (amber); neither in the export (not in export)", "why": "The audit asks what happened after the bot claimed a resolution. Without a way to reach from a conversation to the cases that followed it, a claimed resolution can't be confirmed or contradicted, and silence can't be told apart from success.", "fix": "Export the follow-up case IDs on each conversation. Failing that, export the account ID with the conversation's start and end times, which lets returns be matched by account and timing.", "refs": ["zendesk-follow-up", "dama-nl"], "outcomes": {"pass": "Each conversation carries the cases that followed it, so claimed resolutions can be checked directly.", "warn": "Conversations carry an account and start and end times, but no case links. Matching returns by timing alone isn't supported yet, so this export can't be audited. Every claimed resolution is reported as can't tell; export the follow-up case IDs and the audit runs.", "not_in_export": "This export doesn't contain the link between bot conversations and the cases that followed them. The link may well exist in your bot or your helpdesk; it isn't in these files.", "too_few": "Nothing in this file is marked as a resolution the bot claimed, so there is nothing for the audit to check. A bot conversations export records whether the bot claimed it resolved each conversation; a file with none of those is probably not one, or the claimed-resolution column has not been mapped.", "same_file": "This looks like the same file as the case export: same columns, same number of rows, same values where checked. The audit asks what happened in the cases *after* a bot conversation, so it needs the bot's own conversations, not the cases again."}, "too_few_title": "No claimed resolutions to audit", "same_file_title": "The bot file looks like the case file", "note": "The engine reports these words verbatim, and uses warn_title on the amber path, because the account and the timings are present and \"aren't linked\" would misdescribe the export. Only the green path is implemented. Amber is a limit of this tool, not a flaw in the data, so the use reports \"needs a human\" rather than amber \"usable with care\"."}, {"id": "T1", "band": "C", "dimension": "completeness", "reads_fields": ["wait_time"], "title": "Status changes are recorded", "failure_title": "Status changes aren't recorded", "warn_title": "Only total wait time is recorded", "metric": "Status changes in the change log (green); a customer-wait total on each case but no status changes (amber); neither (not in export)", "why": "Time in each status needs to know when each status started and ended. A total wait column gives one number per case, with no order and no way to see a case go back to pending twice.", "fix": "In Salesforce, turn on field history for Status and export Case History. In Zendesk, pull ticket audits or ticket events through the API. In Freshdesk, switch on the daily ticket activities export. Upload the result as the history file.", "refs": ["salesforce-field-history", "zendesk-durations"]}, {"id": "T2", "band": "B", "dimension": "consistency", "reads_fields": ["status"], "title": "Status trails hang together", "failure_title": "Status trails have gaps", "metric": "Share of cases with status changes whose every change starts from the status the last one ended on, and whose last change ends on the case's current status", "threshold": {"dir": "higher", "pass": 0.95, "warn": 0.8, "provisional": true}, "why": "A missing change means a stretch of time belongs to no status, or to the wrong one. A figure built on broken trails is short by exactly the time that went missing.", "fix": "Check that history tracking covers every status change, including ones made by automations, and that the export isn't filtered by date or by who made the change."}, {"id": "T3", "band": "A", "dimension": "fit for use", "reads_fields": ["status"], "title": "Every status has a meaning", "failure_title": "Some statuses have no meaning yet", "metric": "Every status in the change log is marked as working, waiting on the customer, waiting on someone else, paused or closed by the reader", "why": "Whether pending counts as the team's time is a decision, not a fact in the data. Nothing in an export says which statuses a team counts, so this tool suggests a grouping and the reader confirms it. Every time-in-status figure depends on that choice.", "fix": "Confirm or change the meaning of each status in the list under the mapping table."}, {"id": "T4", "band": "B", "dimension": "validity", "reads_fields": [], "title": "People and automations are told apart", "failure_title": "Can't tell people's changes from automations'", "metric": "A changed_by column in the change log saying whether a person or an automation made each change", "why": "Automations solve cases after a quiet spell and set statuses on a schedule. Without knowing who made a change, that time is counted as the team's work.", "fix": "Include the user or automation that made each change in the history export, as a column named changed_by."}], "uses": [{"id": "resolution", "title": "Resolution time analysis", "required": ["C1", "C4", "B4"], "optional": ["B5", "B6"]}, {"id": "transfers", "title": "Transfers and ownership", "required": ["C1", "C2"], "optional": ["C3", "B7"]}, {"id": "csat", "title": "CSAT and survey analysis", "required": ["C1", "B8"], "optional": ["B2"]}, {"id": "churn", "title": "Linking cases to churn", "required": ["C1", "B9", "B10"], "optional": ["C2"]}, {"id": "ai", "title": "AI self-help readiness", "required": ["AI1", "AI2", "AI4"], "optional": ["AI3", "AI5", "AI6", "B2", "B3"]}, {"id": "resolution_audit", "title": "Bot resolution audit", "required": ["B11"], "optional": [], "needs_file": "bot"}, {"id": "time_in_state", "title": "Time in each status", "required": ["C2", "T1", "T2", "T3"], "optional": ["C3", "T4"]}], "status_meanings": {"provisional": true, "groups": [{"id": "working", "label": "Team working"}, {"id": "waiting_customer", "label": "Waiting on the customer"}, {"id": "waiting_other", "label": "Waiting on someone else"}, {"id": "paused", "label": "Paused"}, {"id": "closed", "label": "Closed"}], "suggest": {"working": ["new", "open", "in progress", "assigned", "active"], "waiting_customer": ["pending", "awaiting customer", "waiting on customer", "awaiting reply", "waiting for customer"], "waiting_other": ["on hold", "on-hold", "hold", "escalated", "waiting on third party"], "paused": ["snoozed", "paused"], "closed": ["solved", "closed", "resolved", "done", "completed"]}}, "signals": [{"id": "slow_passed", "title": "Slow and passed-around cases", "requires_dates": ["created_at", "closed_at"], "unlocked_by_uses": ["transfers", "resolution"], "params": {"slow_days": 30, "min_owners": 3, "provisional": true}, "shows": "Cases open more than 30 days with three or more owners, by group", "disclaimer": "The one service signal worth watching. Not proof that it causes churn."}, {"id": "handoff", "title": "Handed off versus held", "requires_dates": ["created_at", "closed_at"], "unlocked_by_uses": ["transfers"], "shows": "Resolution time and CSAT for cases kept by one owner versus handed on", "disclaimer": "Harder cases get handed on, so this isn't a fair comparison of teams."}, {"id": "theme_movers", "title": "Theme movers", "requires_dates": ["created_at"], "unlocked_by_any_check": ["AI1", "B2"], "requires_values": ["reason"], "requires_category": ["reason"], "params": {"min_cases_per_reason": 30, "recent_days": 91, "min_prior_days": 28, "provisional": true}, "shows": "Reasons rising or falling in the most recent quarter against the rest of the export", "disclaimer": "Shows what is moving, not why."}, {"id": "open_risk", "title": "Open work at risk", "requires_dates": ["created_at", "closed_at"], "unlocked_by_uses": ["resolution"], "requires_fields": ["last_update_at"], "shows": "Open cases older than 70% of closed cases took to resolve", "disclaimer": "Not a prediction of which customers will leave."}, {"id": "exit_events", "title": "Exit events", "requires_fields": ["exit_event"], "shows": "Cancellations and similar events logged in cases, for whoever owns retention", "disclaimer": "A commercial warning recorded in support, not something support caused."}, {"id": "self_help", "title": "AI self-help candidates", "requires_dates": ["created_at", "closed_at"], "unlocked_by_uses": ["ai"], "requires_values": ["reason"], "requires_category": ["reason"], "shows": "Reasons that are frequent, quick, single-owner and documented", "disclaimer": "A shortlist to test, not a deflection forecast."}, {"id": "keep_human", "title": "Keep-a-human themes", "requires_dates": ["created_at", "closed_at"], "unlocked_by_uses": ["ai", "transfers"], "requires_values": ["reason"], "requires_category": ["reason"], "shows": "Reasons with long resolution times or many owners", "disclaimer": "Where automation is most likely to frustrate customers."}], "cautions": {"conflicting_case_field": {"applies_to_reads": ["conflicting_field"], "title": "A column mapped as a case field changes between comments", "text": "This reads a field whose value differs between a case's own comment rows, so the collapse kept the first value and dropped the rest. Either that column holds a value per comment rather than per case, in which case map it to a comment field, or something writes it per row and the number here is built on one row's answer."}, "dropped_comment_rows": {"applies_to_reads": ["comment_text", "comment_count"], "title": "Comment rows were dropped as identical", "text": "Rows identical in every column were dropped before this was measured, so the comment counts are a floor rather than a count. This often means the export carries no comment ID or timestamp: two short replies sent at the same minute, such as \"Thanks\" twice, then look like one row sent twice. Dropping them changes no case: each is still there once, with the same dates, owner and reason."}}, "resolution_audit": {"params": {"provisional": true, "return_windows_days": [7, 14, 30], "escalation_within_minutes": 60, "normalise_reasons": true}, "clock_caution": "The bot file's times say which time zone they are in and the case file's do not, or the other way round. Times with a zone were converted to UTC; the others are read as written. Any gap measured between the two files may be out by the difference, so treat the escalation count with care until both files carry a zone.", "disclaimer": "\"Not contradicted\" means silence, not success. It records only that no follow-up case appeared in the window: the customer may have given up, gone elsewhere, or left. Never report it as a resolution rate."}, "drivers": {"survives_label": "still associated", "disclaimer": "These are associations, not causes. The export has no date for when an account decided to leave, so cases raised after that decision are counted too: a billing or cancellation case is often what leaving looks like, not why it happened. And with {tested} flags each tested at 95% confidence, one can clear the bar by chance."}, "column_name_sources": {"zendesk": "zendesk-ticket-object", "freshdesk": "freshdesk-api", "intercom": "intercom-conversation", "hubspot": "hubspot-tickets", "jira_service_management": "jira-issue-fields"}, "comment_column_sources": {"zendesk": "zendesk-ticket-comments", "freshdesk": "freshdesk-api", "intercom": "intercom-conversation-part", "intercom_author": "intercom-conversation-part-author", "jira_service_management": "jsm-request-comments", "hubspot": "hubspot-notes"}, "vendor_questions": ["How do you define a resolution, and how do you count reopens?", "Do you report containment separately from resolution?", "What minimum ticket history and monthly volume do you need?", "Do you learn from our past tickets, our knowledge articles, or both?", "What happens when our reasons or tags overlap?", "Who grades the resolutions, you or us?"], "refs": {"dama-nl": {"title": "DAMA NL, Dimensions of Data Quality", "url": "https://dama-nl.org/wp-content/uploads/2020/09/DDQ-Dimensions-of-Data-Quality-Research-Paper-version-1.2-d.d.-3-Sept-2020.pdf"}, "zendesk-exports": {"title": "Zendesk, exporting ticket data", "url": "https://support.zendesk.com/hc/en-us/articles/4408886165402"}, "zendesk-ticket-metrics": {"title": "Zendesk, ticket metrics API", "url": "https://developer.zendesk.com/api-reference/ticketing/tickets/ticket_metrics/"}, "zendesk-durations": {"title": "Zendesk, time duration metrics", "url": "https://support.zendesk.com/hc/en-us/articles/4408834848154-About-native-Support-time-duration-metrics"}, "zendesk-follow-up": {"title": "Zendesk, follow-up tickets", "url": "https://support.zendesk.com/hc/en-us/articles/8421655952026-Understanding-follow-up-tickets"}, "zendesk-custom-intents": {"title": "Zendesk, custom intents", "url": "https://support.zendesk.com/hc/en-us/articles/8718789695002-Personalizing-intelligent-triage-by-creating-custom-intents"}, "freshdesk-export": {"title": "Freshdesk, ticket export", "url": "https://support.freshdesk.com/support/solutions/articles/225158"}, "salesforce-field-history": {"title": "Salesforce, field history tracking", "url": "https://developer.salesforce.com/docs/atlas.en-us.securityImplGuide.meta/securityImplGuide/tracking_field_history.htm"}, "spotsaas-disposition": {"title": "Spotsaas, disposition taxonomy", "url": "https://www.spotsaas.com/resources/call-center-software/disposition-taxonomy"}, "mosaic-categorisation": {"title": "Mosaic, ticket categorisation", "url": "https://getmosaic.ai/blog/support-ticket-categorization-best-practices"}, "supportbench-taxonomy": {"title": "Supportbench, support taxonomy", "url": "https://www.supportbench.com/building-support-taxonomy-tag-tickets-product-insights/"}, "xebia-contact-reasons": {"title": "Xebia, categorising contact reasons", "url": "https://xebia.com/blog/four-practical-tips-on-how-to-categorize-contact-reasons/"}, "intercom-knowledge-sources": {"title": "Intercom, knowledge sources for AI agents", "url": "https://www.intercom.com/help/en/articles/9440354-knowledge-sources-to-power-ai-agents-and-self-serve-support"}, "intercom-content": {"title": "Intercom, optimising content for Fin", "url": "https://www.intercom.com/help/en/articles/7860255-optimizing-content-for-fin"}, "agentforce-knowledge": {"title": "Salesforce, Agentforce and Knowledge", "url": "https://help.salesforce.com/s/articleView?id=004333412&language=en_US&type=1"}, "forethought-faq": {"title": "Forethought FAQ", "url": "https://forethought.ai/faq"}, "zendesk-ticket-object": {"title": "Zendesk, Ticket object reference", "url": "https://developer.zendesk.com/api-reference/ticketing/tickets/tickets/"}, "freshdesk-api": {"title": "Freshdesk, API reference (Tickets)", "url": "https://developers.freshdesk.com/api/"}, "intercom-conversation": {"title": "Intercom, Conversation object reference", "url": "https://developers.intercom.com/docs/references/rest-api/api.intercom.io/conversations/conversation"}, "hubspot-tickets": {"title": "HubSpot, Tickets API guide", "url": "https://developers.hubspot.com/docs/api-reference/legacy/crm/objects/tickets/guide"}, "jira-issue-fields": {"title": "Atlassian, Jira expressions type reference (Issue)", "url": "https://developer.atlassian.com/cloud/jira/platform/jira-expressions-type-reference/"}, "zendesk-ticket-comments": {"title": "Zendesk, Ticket Comments API", "url": "https://developer.zendesk.com/api-reference/ticketing/tickets/ticket_comments/"}, "intercom-conversation-part": {"title": "Intercom, Conversation Part model", "url": "https://developers.intercom.com/docs/references/rest-api/api.intercom.io/models/conversation_part"}, "intercom-conversation-part-author": {"title": "Intercom, Conversation Part Author model", "url": "https://developers.intercom.com/docs/references/rest-api/api.intercom.io/models/conversation_part_author"}, "jsm-request-comments": {"title": "Atlassian, Jira Service Management request comments (CommentDTO)", "url": "https://developer.atlassian.com/cloud/jira/service-desk/rest/api-group-request/"}, "hubspot-notes": {"title": "HubSpot, Notes engagement properties", "url": "https://developers.hubspot.com/docs/guides/api/crm/engagements/notes"}, "mazor-response-bias": {"title": "Mazor et al., survey response bias", "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC1464019/"}, "catalog-confounding": {"title": "Catalog of Bias, confounding", "url": "https://catalogofbias.org/biases/confounding/"}}};
 // Support Signal engine. Pure functions, no dependencies; runs in the browser and in Node.
 // Everything it judges comes from the rules object (compiled from rules/rules.yaml),
 // its version number included: the engine has none of its own.
@@ -29387,6 +29387,164 @@ function parseCSV(text) {
   const records = rows.slice(1).map((r) => Object.fromEntries(headers.map((h, k) => [h, r[k] ?? ""])));
   return { headers, records, delimiter };
 }
+
+// ---------- JSON ----------
+// Most AI agent vendors hand their conversations over as JSON from an API, not as a
+// spreadsheet: a list of records, each with its fields nested inside one another. The
+// page took CSV only, so those exports could not be opened at all. This turns one
+// into the same {headers, records} table a CSV gives, and nothing downstream knows
+// the difference.
+//
+//   nested object   -> one column per leaf, named by its path: ai_agent.resolution_state
+//   list of values  -> one cell, joined with "; "
+//   list of objects -> <path>.count, plus the first one's fields as <path>.0.<field>.
+//                      A conversation usually has one customer, and the first is the
+//                      one a join needs; the count says when there were more.
+//   text holding JSON -> opened and flattened like any other object. One vendor ships
+//                      its session data, satisfaction score included, as a string.
+//
+// A file of one JSON object per line (JSONL) reads the same way. Where the list sits
+// inside a wrapper ({"data": [...]}) the longest list of objects is taken and named in
+// `json_path`, so the reader can see which one was read.
+const JSON_MAX_DEPTH = 6;
+function flattenInto(out, value, path, depth) {
+  if (value === null || value === undefined) { if (path) out[path] = ""; return; }
+  if (Array.isArray(value)) {
+    if (value.every((v) => v === null || typeof v !== "object")) { out[path] = value.filter((v) => v != null).join("; "); return; }
+    out[`${path}.count`] = String(value.length);
+    const first = value.find((v) => v && typeof v === "object");
+    if (first && depth < JSON_MAX_DEPTH) flattenInto(out, first, `${path}.0`, depth + 1);
+    return;
+  }
+  if (typeof value === "object") {
+    if (depth >= JSON_MAX_DEPTH) { out[path] = ""; return; }
+    for (const [k, v] of Object.entries(value)) flattenInto(out, v, path ? `${path}.${k}` : k, depth + 1);
+    return;
+  }
+  if (typeof value === "string") {
+    const t = value.trim();
+    if (t.length > 1 && t[0] === "{" && t[t.length - 1] === "}" && depth < JSON_MAX_DEPTH) {
+      try { const inner = JSON.parse(t); if (inner && typeof inner === "object" && !Array.isArray(inner)) { flattenInto(out, inner, path, depth + 1); return; } } catch { /* ordinary text that happens to start with a brace */ }
+    }
+    out[path] = value;
+    return;
+  }
+  out[path] = String(value);
+}
+
+// The list of records inside whatever was parsed, and where it was found.
+function recordsIn(value) {
+  if (Array.isArray(value)) return { rows: value, path: null };
+  if (!value || typeof value !== "object") return { rows: [], path: null };
+  let best = null;
+  const walk = (obj, path, depth) => {
+    for (const [k, v] of Object.entries(obj)) {
+      const here = path ? `${path}.${k}` : k;
+      if (Array.isArray(v) && v.some((x) => x && typeof x === "object" && !Array.isArray(x))) {
+        if (!best || v.length > best.rows.length) best = { rows: v, path: here };
+      } else if (v && typeof v === "object" && !Array.isArray(v) && depth < 2) walk(v, here, depth + 1);
+    }
+  };
+  walk(value, "", 0);
+  return best || { rows: [value], path: null };   // a single record on its own
+}
+
+function parseJSONTable(text) {
+  const src = String(text ?? "").replace(/^\ufeff/, "").trim();
+  let value, format = "json";
+  try { value = JSON.parse(src); }
+  catch (whole) {
+    // Not one document. One object per line is the other shape these exports take.
+    const lines = src.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    try { value = lines.map((l) => JSON.parse(l)); format = "jsonl"; }
+    catch { return { headers: [], records: [], format: "json", error: `This looks like JSON but could not be read: ${whole.message}` }; }
+  }
+  const { rows, path } = recordsIn(value);
+  const flat = rows.filter((r) => r && typeof r === "object" && !Array.isArray(r)).map((r) => { const o = {}; flattenInto(o, r, "", 0); return o; });
+  const headers = [];
+  const seen = new Set();
+  for (const r of flat) for (const k of Object.keys(r)) if (!seen.has(k)) { seen.add(k); headers.push(k); }
+  // Every record carries every column, as a CSV row would: a field one record lacks is
+  // an empty cell, not a missing key the checks would have to guard against.
+  const records = flat.map((r) => Object.fromEntries(headers.map((h) => [h, r[h] ?? ""])));
+  return { headers, records, format, ...(path ? { json_path: path } : {}) };
+}
+
+// What a file is, from its first bytes, before anything tries to read it as text. A
+// spreadsheet picked by mistake was read as UTF-8 and its ZIP bytes became a row of
+// garbage headers that the page then offered to map. A file the page can't read is
+// named, with what to do instead. UTF-16 is how Excel saves "Unicode text", and was
+// read as UTF-8 with a NUL between every letter.
+const SPREADSHEET = "Save it from your spreadsheet app as CSV (comma or tab delimited), then choose that file.";
+function sniffBytes(bytes) {
+  const b = bytes || new Uint8Array(0);
+  const at = (i) => b[i];
+  if (at(0) === 0xff && at(1) === 0xfe) return { kind: "text", encoding: "utf-16le" };
+  if (at(0) === 0xfe && at(1) === 0xff) return { kind: "text", encoding: "utf-16be" };
+  if (at(0) === 0x50 && at(1) === 0x4b && at(2) === 0x03 && at(3) === 0x04)
+    return { kind: "xlsx", error: `This looks like an Excel workbook (.xlsx), which this page can't read. ${SPREADSHEET}` };
+  if (at(0) === 0xd0 && at(1) === 0xcf && at(2) === 0x11 && at(3) === 0xe0)
+    return { kind: "xls", error: `This looks like an older Excel workbook (.xls), which this page can't read. ${SPREADSHEET}` };
+  if (at(0) === 0x25 && at(1) === 0x50 && at(2) === 0x44 && at(3) === 0x46)
+    return { kind: "pdf", error: "This looks like a PDF, which this page can't read. Export the cases from your helpdesk as CSV or JSON instead." };
+  // A NUL in the first few kilobytes, with no UTF-16 mark: not a text export.
+  const n = Math.min(b.length, 4096);
+  for (let i = 0; i < n; i++) if (b[i] === 0)
+    return { kind: "binary", error: "This file isn't text, so it can't be read as a CSV or JSON export. Export the cases from your helpdesk as CSV or JSON instead." };
+  return { kind: "text", encoding: "utf-8" };
+}
+
+// One door for an uploaded file, whatever it is. JSON is told by its first character;
+// anything else is a delimited file.
+function parseTable(text) {
+  const first = String(text ?? "").replace(/^\ufeff/, "").trimStart()[0];
+  if (first === "[" || first === "{") return parseJSONTable(text);
+  return { ...parseCSV(text), format: "csv" };
+}
+
+// Largest and smallest of a list, by loop. Math.max(...xs) passes every value as an
+// argument, and past roughly 100,000 values (a year of comment-level rows) the browser
+// throws RangeError and the report never appears. Empty gives -Infinity / Infinity,
+// the same as the spread did.
+function maxOf(xs) { let m = -Infinity; for (const x of xs) if (x > m) m = x; return m; }
+function minOf(xs) { let m = Infinity; for (const x of xs) if (x < m) m = x; return m; }
+
+// One survey answer, read as a number or as a word, never one turned into the other.
+// "Good" read with Number() was NaN and dropped, so a column of word ratings counted
+// as "no responses" and never fired the low-CSAT flag. Returns null for a blank, a
+// survey sent and not answered, or a word on no list.
+function csatValue(v, rules) {
+  if (v === undefined || v === null) return null;
+  const t = String(v).trim().toLowerCase().replace(/\s+/g, " ");
+  if (!t) return null;
+  const n = Number(t);
+  if (Number.isFinite(n)) return n >= 1 ? { num: n } : null;
+  const ct = (rules && rules.csat_text) || {};
+  const first = t.split(/[^\p{L}]+/u)[0];
+  if ((ct.no_response || []).includes(t)) return null;
+  for (const k of ["good", "bad"]) if ((ct[k] || []).includes(t) || (ct[k] || []).includes(first)) return { text: k };
+  return null;
+}
+// What a set of cases says about satisfaction, for the handoff rows. Numbers average,
+// words give a share rated good, and a mix of the two is said to be one, not combined.
+function csatSummary(cases, rules, minN) {
+  const vals = cases.map((c) => csatValue(c.csat_score, rules)).filter(Boolean);
+  const nums = vals.filter((x) => x.num != null), words = vals.filter((x) => x.text);
+  if (!vals.length) return "CSAT: no responses";
+  if (nums.length && words.length) return `CSAT: ${vals.length.toLocaleString()} responses mix numbers and words, so they aren't combined`;
+  if (vals.length < minN) return `CSAT: too few responses to ${words.length ? "judge" : "average"} (${vals.length.toLocaleString()})`;
+  if (words.length) {
+    const good = words.filter((x) => x.text === "good").length;
+    return `${((good / words.length) * 100).toFixed(1)}% rated good from ${words.length.toLocaleString()} responses`;
+  }
+  return `CSAT ${(nums.reduce((p, q) => p + q.num, 0) / nums.length).toFixed(2)} from ${nums.length.toLocaleString()} responses`;
+}
+// A survey sent and not answered. Any other value is a response, even on a scale the
+// lists don't know, so coverage is not cut by a word nobody listed.
+const csatUnanswered = (v, rules) => (((rules && rules.csat_text) || {}).no_response || [])
+  .includes(String(v ?? "").trim().toLowerCase().replace(/\s+/g, " "));
+// Low is 1 or 2 on a number scale, or rated bad.
+const csatLow = (v, rules) => { const x = csatValue(v, rules); return !!x && (x.text === "bad" || (x.num != null && x.num <= 2)); };
 
 // ---------- column mapping ----------
 // Real exports don't use our names. Matching is three steps: normalise a header into
@@ -29720,7 +29878,24 @@ const utc = (y, mo, d, h = 0, mi = 0, se = 0) => {
 // The clock part, shared by both date patterns: hours, minutes, optional seconds, and
 // an optional AM or PM. Without the meridiem "2:05 PM" was read as 02:05, and "12:05 AM"
 // as 12:05 -- midnight reported as midday, twelve hours out, on every row.
-const TIME = "(?:[ T,]\\s*(\\d{1,2}):(\\d{2})(?::(\\d{2}))?\\s*([AaPp][Mm])?)?";
+//
+// Then the zone. An export out of an API usually says which zone its clock is in --
+// "Z", "+00:00", "-0500" -- and the offset was ignored, so 10:00+05:30 and 10:00Z read
+// as the same moment. Against a file written in local time, every gap between the two
+// was out by the difference, and a 60-minute window stops meaning anything. Fractions
+// of a second are allowed and dropped. Five groups: hour, minute, second, AM/PM, zone.
+const TIME = "(?:[ T,]\\s*(\\d{1,2}):(\\d{2})(?::(\\d{2})(?:[.,]\\d+)?)?\\s*([AaPp][Mm])?\\s*(Z|UTC|GMT|[+-]\\d{2}(?::?\\d{2})?)?(?![\\d:]))?";
+// A zone as milliseconds east of UTC, or null when the value names none. Null and
+// zero are different answers: one is "written in UTC", the other "didn't say".
+function zoneOffsetMs(z) {
+  if (!z) return null;
+  if (/^(z|utc|gmt)$/i.test(z)) return 0;
+  const m = z.match(/^([+-])(\d{2}):?(\d{2})?$/);
+  if (!m || +m[2] > 14 || +(m[3] || 0) > 59) return null;
+  return (m[1] === "-" ? -1 : 1) * (+m[2] * 60 + +(m[3] || 0)) * MINUTE_MS;
+}
+const MINUTE_MS = 60000;
+const shift = (t, z) => { if (t == null) return null; const off = zoneOffsetMs(z); return off == null ? t : t - off; };
 const ISO_FORM = new RegExp("^(\\d{4})-(\\d{1,2})-(\\d{1,2})" + TIME);
 // The year may be two digits: "25/03/26" is a real export's idea of a date. Which
 // century it means is a convention, not a fact, so the convention is declared in
@@ -29750,12 +29925,35 @@ const fullYear = (raw) => {
   if (String(raw).length === 4) return y;
   return y < yearPivot ? 2000 + y : 1900 + y;
 };
+// Each takes the same clock part as the numeric forms. It took none, so "Mar 1, 2026
+// 10:00 AM" was read as midnight and every duration lost its hours.
 const NAMED_FORMS = [
   // 12 March 2026
-  { re: /^(\d{1,2}) ([A-Za-z]{3,})\.? (\d{4})/, pick: (m) => [m[3], m[2], m[1]] },
+  { re: new RegExp("^(\\d{1,2}) ([A-Za-z]{3,})\\.? (\\d{4})" + TIME), pick: (m) => [m[3], m[2], m[1]] },
   // March 12, 2026
-  { re: /^([A-Za-z]{3,})\.? (\d{1,2}),? (\d{4})/, pick: (m) => [m[3], m[1], m[2]] },
+  { re: new RegExp("^([A-Za-z]{3,})\\.? (\\d{1,2}),? (\\d{4})" + TIME), pick: (m) => [m[3], m[1], m[2]] },
 ];
+// Seconds or milliseconds since 1970, which is how several APIs write a time. Only
+// between 2000 and 2100: a ten-digit number outside that is an ID, not a moment. Read
+// only from a column already mapped as a date -- looksLikeDate() below deliberately
+// does not accept these, or a column of ten-digit ticket numbers would be guessed as one.
+const EPOCH_MIN = Date.UTC(2000, 0, 1), EPOCH_MAX = Date.UTC(2100, 0, 1);
+function epochMs(s) {
+  if (!/^\d{10}(\d{3})?$/.test(s)) return null;
+  const t = s.length === 10 ? +s * 1000 : +s;
+  return t >= EPOCH_MIN && t < EPOCH_MAX ? t : null;
+}
+// Does this value say which zone its clock is in? Counted per column and reported, so
+// a file that mixes zoned and unzoned times says so instead of quietly comparing them.
+function hasZone(v) {
+  const s = String(v ?? "").trim();
+  if (epochMs(s) != null) return true;                       // an epoch is UTC by definition
+  let m = s.match(ISO_FORM);
+  if (m) return zoneOffsetMs(m[8]) != null;
+  for (const f of NAMED_FORMS) { m = s.match(f.re); if (m) return zoneOffsetMs(m[8]) != null; }
+  m = s.match(NUM_FORM);
+  return !!m && zoneOffsetMs(m[9]) != null;
+}
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const monthByName = (w) => MONTHS.indexOf(String(w).slice(0, 3).toLowerCase()) + 1;
 
@@ -29765,17 +29963,20 @@ function parseDate(v, order = null) {
   if (v == null) return null;
   const s = String(v).trim();
   if (!s) return null;
+  const epoch = epochMs(s);
+  if (epoch != null) return epoch;
   let m = s.match(ISO_FORM);
   if (m) {
     const h = hour24(+(m[4] || 0), m[7]);
-    return h == null ? null : utc(+m[1], +m[2], +m[3], h, +(m[5] || 0), +(m[6] || 0));
+    return h == null ? null : shift(utc(+m[1], +m[2], +m[3], h, +(m[5] || 0), +(m[6] || 0)), m[8]);
   }
   for (const f of NAMED_FORMS) {
     m = s.match(f.re);
     if (!m) continue;
     const [y, mon, d] = f.pick(m);
     const mo = monthByName(mon);
-    return mo ? utc(+y, mo, +d) : null;
+    const h = hour24(+(m[4] || 0), m[7]);
+    return mo && h != null ? shift(utc(+y, mo, +d, h, +(m[5] || 0), +(m[6] || 0)), m[8]) : null;
   }
   m = s.match(NUM_FORM);
   if (m) {
@@ -29783,7 +29984,7 @@ function parseDate(v, order = null) {
     const a = +m[1], b = +m[3];
     const [d, mo] = order === "day_first" ? [a, b] : [b, a];
     const h = hour24(+(m[5] || 0), m[8]);
-    return h == null ? null : utc(fullYear(m[4]), mo, d, h, +(m[6] || 0), +(m[7] || 0));
+    return h == null ? null : shift(utc(fullYear(m[4]), mo, d, h, +(m[6] || 0), +(m[7] || 0)), m[9]);
   }
   return null;
 }
@@ -29857,18 +30058,36 @@ const plural = (k, one, many = `${one}s`) => `${k.toLocaleString()} ${k === 1 ? 
 const truthy = (v) => /^(y|yes|true|1|t)$/i.test(String(v).trim());
 // Whole words only. Matching the letters anywhere read "Unresolved", "Unsolved" and
 // "Incomplete" as closed, so an open case with no close date was reported as a
-// contradiction between its status and its dates. "Not resolved" and "not yet closed"
-// are open too. Underscores and hyphens count as spaces, so "auto-closed" and
-// "closed_won" still read as closed.
+// contradiction between its status and its dates.
 //
-// A negated phrase is taken out before the test rather than vetoing the whole status:
-// "Closed - not resolved" is a closed case with an unhappy ending, and a veto read it
-// as open.
-const CLOSED_WORD = /\b(solved|closed|resolved|done|completed?)\b/;
-const NEGATED_CLOSED = /\b(not|never|no longer)\s+(yet\s+)?(solved|closed|resolved|done|completed?)\b/g;
+// The words come from rules.status_words. They were English and lived here, so a
+// German, French or Romanian export had no closed cases at all. The status is split
+// on anything that is not a letter or a digit -- not on \b, which only knows ASCII and
+// breaks "gelöst" in two -- and each word looked up.
+//
+// A negation directly before a closed word, or with one filler between ("not yet
+// closed", "noch nicht gelöst"), cancels that word and nothing else: "Closed - not
+// resolved" is a closed case with an unhappy ending, and "Closed - no response" has
+// no closed word after its "no" at all.
+const DEFAULT_STATUS_WORDS = { closed: ["solved", "closed", "resolved", "done", "complete", "completed"],
+  negations: ["not", "never", "no"], fillers: ["yet", "longer"] };
+let statusWords = null;
+function setStatusWords(sw) {
+  const src = sw && Array.isArray(sw.closed) && sw.closed.length ? sw : DEFAULT_STATUS_WORDS;
+  statusWords = { closed: new Set(src.closed), negations: new Set(src.negations || []), fillers: new Set(src.fillers || []) };
+}
+setStatusWords(null);
 const isClosedStatus = (s) => {
-  const t = String(s ?? "").toLowerCase().replace(/[_\-\/]+/g, " ").replace(NEGATED_CLOSED, " ");
-  return CLOSED_WORD.test(t);
+  const words = String(s ?? "").toLowerCase().normalize("NFC").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const W = statusWords;
+  for (let i = 0; i < words.length; i++) {
+    if (!W.closed.has(words[i])) continue;
+    const negated = W.negations.has(words[i - 1]) || (W.fillers.has(words[i - 1]) && W.negations.has(words[i - 2]))
+      // "nicht" follows its filler in German ("noch nicht"), precedes it in English ("not yet").
+      || (W.negations.has(words[i - 1]) && W.fillers.has(words[i - 2]));
+    if (!negated) return true;
+  }
+  return false;
 };
 
 function evalThreshold(value, t) {
@@ -29926,6 +30145,8 @@ const dateFieldsOf = (rules, scope = "case") => Object.keys(rules.fields)
 function dateOrders({ records, map, rules, scope = "case", chosen = {} }) {
   const D = rules.date_order || {};
   setTwoDigitYearPivot(D.two_digit_year_pivot);
+  // Set here for the same reason: this runs before any case is derived, on every path.
+  setStatusWords(rules.status_words);
   const minReadable = D.min_readable_share ?? 0;
   const fields = dateFieldsOf(rules, scope).filter((k) => map[k]);
   const out = {};
@@ -29965,7 +30186,10 @@ function dateOrders({ records, map, rules, scope = "case", chosen = {} }) {
     const readable = vals.filter((v) => parseDate(v, o.order) != null).length;
     const share = readable / vals.length;
     const twoDigit = vals.filter((v) => { const m = v.match(NUM_FORM); return m && String(m[4]).length === 2; }).length;
-    out[k] = { ...o, values: vals.length, readable, readable_share: share,
+    // How many say which zone they are in. Reported, because a column that does and a
+    // column that doesn't can't be compared to the minute, and nothing else would say so.
+    const zoned = vals.filter(hasZone).length;
+    out[k] = { ...o, values: vals.length, readable, readable_share: share, with_zone: zoned,
       ...(twoDigit ? { two_digit_years: twoDigit } : {}) };
     if (share < minReadable) out[k] = { ...out[k], basis: "unreadable" };
   }
@@ -30142,7 +30366,7 @@ function summariseLoad(L, U, rules) {
     comments: perCase.reduce((a, b) => a + b, 0),
     cases_with_comments: perCase.length,
     comments_per_case: perCase.length
-      ? { min: Math.min(...perCase), median: median(perCase), max: Math.max(...perCase) } : null,
+      ? { min: minOf(perCase), median: median(perCase), max: maxOf(perCase) } : null,
     comment_fields: L.comment_fields,
     conflicts: L.conflicts,
     // Cases with at least one disagreeing field, which is what C4 measures in a
@@ -30201,6 +30425,50 @@ function activeCautions(rules, L) {
 // What a check, signal or driver flag hears, given what it declared it reads.
 const cautionsFor = (active, reads) =>
   (!reads || !reads.length) ? [] : active.filter((c) => c.reads.some((t) => reads.includes(t)));
+
+// ---------- change history ----------
+// The engine reads a change record by six fixed keys. Real exports call them CaseId,
+// ticket_id, field_name, OldValue, fromString and so on, and the upload passed them
+// through as they came: the log had rows, so C2 passed, and every key the checks read
+// was undefined, so nothing was counted. The columns are renamed here, by the same
+// name matching the case file uses, and a required one that can't be found is
+// reported rather than papered over. Only an exact or same-words match is taken: a
+// loose overlap would file "created by" as the change time.
+function readHistory({ records, headers = null, rules }) {
+  const cols = rules.history_columns || {};
+  const hs = headers || (records && records.length ? Object.keys(records[0]) : []);
+  const hv = new Map(hs.map((h) => [h, headerVariants(h)]));
+  const pairs = [];
+  for (const [key, def] of Object.entries(cols)) {
+    const cands = [key.replace(/_/g, " "), ...(def.synonyms || [])].flatMap((c) => headerVariants(c));
+    for (const h of hs) {
+      let best = 0;
+      for (const c of cands) for (const v of hv.get(h)) best = Math.max(best, scorePair(c, v));
+      if (best >= TRUSTED_NAME) pairs.push({ key, header: h, score: best });
+    }
+  }
+  const keys = Object.keys(cols);
+  pairs.sort((a, b) => b.score - a.score || keys.indexOf(a.key) - keys.indexOf(b.key) || hs.indexOf(a.header) - hs.indexOf(b.header));
+  const map = {}, used = new Set();
+  for (const p of pairs) {
+    if (map[p.key] || used.has(p.header)) continue;
+    map[p.key] = p.header; used.add(p.header);
+  }
+  const missing = keys.filter((k) => cols[k].required && !map[k]);
+  const out = (records || []).map((r) => Object.fromEntries(keys.filter((k) => map[k]).map((k) => [k, r[map[k]]])));
+  return { records: out, map, missing };
+}
+
+const HISTORY_WORDS = { case_id: "the case ID", changed_at: "the time of the change", field: "the field that changed", new_value: "the new value" };
+
+// The required keys no record carries a value for. Checked in the engine as well as at
+// upload, so a caller that skips readHistory gets "needs a human", not a silent pass.
+function historyGaps(history, rules) {
+  if (!history || !history.length) return [];
+  const blank = (v) => v === undefined || v === null || String(v).trim() === "";
+  return Object.entries(rules.history_columns || {}).filter(([, d]) => d.required)
+    .map(([k]) => k).filter((k) => !history.some((h) => !blank(h[k])));
+}
 
 // ---------- the audit ----------
 // ---------- time in each status ----------
@@ -30554,7 +30822,11 @@ function runAudit({ records, mapping, headers = null, history = null, bot = null
   const fill = (k) => (has(k) && u ? U.filter((c) => real(c[k])).length / u : null);
   const ufill = fill;
 
-  // history: owners per case and earliest change
+  // history: owners per case and earliest change. A log missing a key the checks read
+  // is set aside here and named in C2, so nothing below counts from an empty column.
+  const historyRows = history ? history.length : 0;
+  const histGaps = historyGaps(history, rules);
+  if (histGaps.length) history = null;
   let hist = null;
   if (history && history.length) {
     const byCase = new Map();
@@ -30584,7 +30856,9 @@ function runAudit({ records, mapping, headers = null, history = null, bot = null
 
   // C2
   const countCols = ["owner_changes", "group_changes", "reopen_count"].filter((k) => fill(k) > 0);
-  if (hist) set("C2", "pass", 1, "History file", `${history.length.toLocaleString()} change records loaded.`);
+  if (histGaps.length) set("C2", "needs_human", null, "History unreadable",
+    `${historyRows.toLocaleString()} change records loaded, but no column was recognised as ${histGaps.map((k) => HISTORY_WORDS[k] || k).join(", ")}. Rename those columns to case_id, changed_at, field and new_value, or the transfers can't be counted.`);
+  else if (hist) set("C2", "pass", 1, "History file", `${history.length.toLocaleString()} change records loaded.`);
   else if (countCols.length) set("C2", "warn", 0.5, "Counts only", `Count columns present (${countCols.map((k) => rules.fields[k].label).join(", ")}) but no change log, so you know how many owners, not who or when.`);
   else set("C2", "not_in_export", 0, "Snapshot", "Each case appears only in its final state. Transfers, reopens and time spent with each team can't be seen.");
 
@@ -30740,7 +31014,8 @@ function runAudit({ records, mapping, headers = null, history = null, bot = null
   const closedU = U.filter((c) => c._isClosed);
   if (!has("csat_score")) set("B8", "not_in_export", null, "No survey", "No survey score column.");
   else {
-    const cov = closedU.length ? closedU.filter((c) => real(c.csat_score)).length / closedU.length : 0;
+    // A survey sent and not answered ("offered") is not a score, and was counted as one.
+    const cov = closedU.length ? closedU.filter((c) => real(c.csat_score) && !csatUnanswered(c.csat_score, rules)).length / closedU.length : 0;
     set("B8", evalThreshold(cov, checkDef.B8.threshold), cov, pct(cov), `${pct(cov)} of closed cases carry a survey score. Satisfied customers respond more, so treat averages as flattering.`);
   }
 
@@ -30835,7 +31110,7 @@ function runAudit({ records, mapping, headers = null, history = null, bot = null
 
   // AI6
   const dates = U.map((c) => c._created).filter((x) => x != null);
-  const months = dates.length ? Math.max(1, (Math.max(...dates) - Math.min(...dates)) / (30.44 * DAY)) : 1;
+  const months = dates.length ? Math.max(1, (maxOf(dates) - minOf(dates)) / (30.44 * DAY)) : 1;
   const ec = has("channel") ? U.filter((c) => /mail|chat/i.test(c.channel || "")).length : u;
   const perMonth = ec / months;
   const ai6Dates = dateHold("AI6");
@@ -30897,6 +31172,16 @@ function runAudit({ records, mapping, headers = null, history = null, bot = null
     ? dateOrders({ records: botRows, map: bot.mapping, rules, scope: "bot", chosen: date_order })
     : {};
   const resolution_audit = resolutionAudit({ bot, botRows, U, byIdKey: has("case_id"), rules, basis: b11Basis, real, orders: botOrders });
+  // Do the two files' clocks agree on whether they name a zone? All, some or none of a
+  // column's values: "some" is its own answer, because a half-zoned column is already
+  // not comparable with itself.
+  const zoneOf = (o) => (!o || !o.values ? null : o.with_zone === o.values ? "zoned" : o.with_zone ? "mixed" : "unzoned");
+  if (resolution_audit.available) {
+    const clock = { bot: zoneOf(botOrders.bot_ended_at), cases: zoneOf(orders.created_at) };
+    clock.comparable = clock.bot == null || clock.cases == null ? null : clock.bot === clock.cases && clock.bot !== "mixed";
+    resolution_audit.clock = clock;
+    if (clock.comparable === false) resolution_audit.clock_caution = (rules.resolution_audit || {}).clock_caution || null;
+  }
 
   // ---------- uses ----------
   // A use may need a file beyond the case export. It still reports its verdict
@@ -31012,7 +31297,7 @@ function runAudit({ records, mapping, headers = null, history = null, bot = null
     // the engine a pure function of its inputs; the deploy workflow puts it there.
     meta: { version: String(rules.meta.version), rules_status: rules.meta.status,
       build: rules.meta.build || "unstamped", source,
-      rows: n, cases: u, shape: L.shape, history_rows: history ? history.length : 0, bot_rows: botRows.length,
+      rows: n, cases: u, shape: L.shape, history_rows: historyRows, bot_rows: botRows.length,
       bot_claimed: botRows.length ? botClaimed : null, bot_same_as_cases: botSameFile,
       generated: new Date().toISOString() },
     load,
@@ -31122,7 +31407,7 @@ function resolutionAudit({ bot, botRows, U, byIdKey, rules, basis, real, orders 
       contradicted_by[why]++;
       // Reopens and escalations happen at once, so they count in every window.
       const soonest = flags.reopened || flags.escalated
-        ? 0 : Math.min(...matched.filter((m) => m.as === "same_theme").map((m) => m.lag_days));
+        ? 0 : minOf(matched.filter((m) => m.as === "same_theme").map((m) => m.lag_days));
       for (const w of cumulative) if (soonest <= w.days) w.contradicted++;
     }
     // No conversation id, no case ids, no reason text. The rule is that nothing out of
@@ -31197,19 +31482,14 @@ function computeSignal(s, ctx) {
     // that may rest on three surveys. The count is always shown, and below the
     // evidence floor the average is withheld rather than printed with a warning.
     const minN = (ctx.rules.evidence_floor || {}).min_cases ?? 30;
-    const cs = (a) => {
-      const v = a.map((c) => Number(c.csat_score)).filter((x) => x >= 1);
-      if (!v.length) return "CSAT: no responses";
-      if (v.length < minN) return `CSAT: too few responses to average (${v.length.toLocaleString()})`;
-      return `CSAT ${(v.reduce((p, q) => p + q, 0) / v.length).toFixed(2)} from ${v.length.toLocaleString()} responses`;
-    };
+    const cs = (a) => csatSummary(a, ctx.rules, minN);
     out.headline = `${median(handed.map((c) => c._days))?.toFixed(1)} vs ${median(held.map((c) => c._days))?.toFixed(1)} days`;
     out.detail = "Median days to resolve, handed on versus held.";
     out.rows = [["Held by one owner", `${median(held.map((c) => c._days))?.toFixed(1)} days`, cs(held)], ["Handed on", `${median(handed.map((c) => c._days))?.toFixed(1)} days`, cs(handed)]];
   } else if (s.id === "theme_movers") {
     const t = U.map((c) => c._created).filter((x) => x != null);
     const recentDays = P.recent_days ?? 91;
-    const end = Math.max(...t), start = Math.min(...t), cut = end - recentDays * DAY;
+    const end = maxOf(t), start = minOf(t), cut = end - recentDays * DAY;
     // How much export there is before the recent window. The wording used to say "the
     // nine months before" whatever the file covered. Too little before it and there is
     // nothing to compare the recent window with, which is not the same as no change.
@@ -31246,7 +31526,7 @@ function computeSignal(s, ctx) {
     out.rows = ctx.rowsOf("reason", big.slice(0, 4), (m) => [m.k, `${m.d > 0 ? "+" : ""}${(m.d * 100).toFixed(1)} pts`, plural(m.n, "case")]);
   } else if (s.id === "open_risk") {
     const p70 = quantile(closed.map((c) => c._days), 0.7);
-    const end = Math.max(...U.map((c) => c._created).filter((x) => x != null));
+    const end = maxOf(U.map((c) => c._created).filter((x) => x != null));
     const open = U.filter((c) => !c._isClosed && c._created != null);
     const old = open.filter((c) => (end - c._created) / DAY > p70);
     out.headline = `${old.length} of ${open.length} open cases`;
@@ -31303,7 +31583,7 @@ function computeDrivers({ U, has, real, rules = {}, cautions = [] }) {
     // Reads the comment text as well, through the same accessor the text checks use.
     { id: "billing", label: "Any billing or invoice case", reads: ["comment_text"],
       fn: any((c) => /bill|invoice/i.test(`${c.reason} ${c.subject} ${c._commentText}`)) },
-    { id: "lowcsat", label: "Any CSAT of 1 or 2", fn: any((c) => Number(c.csat_score) >= 1 && Number(c.csat_score) <= 2), need: "csat_score" },
+    { id: "lowcsat", label: "Any CSAT of 1 or 2, or rated bad", fn: any((c) => csatLow(c.csat_score, rules)), need: "csat_score" },
     { id: "reopen", label: "Any reopened case", fn: any((c) => Number(c.reopen_count) > 0), need: "reopen_count" },
     { id: "slow", label: "Any case open 30+ days", fn: any((c) => c._days != null && c._days > 30) },
     { id: "eng", label: "Any case routed to engineering", fn: any((c) => /engineer/i.test(c.group || "") || c._toEng), need: "group" },
@@ -31354,7 +31634,7 @@ function mantelHaenszel(tabs) {
   return { or, lo: Math.exp(Math.log(or) - 1.96 * se), hi: Math.exp(Math.log(or) + 1.96 * se) };
 }
 
-// Support Signal page. Depends on engine functions (parseCSV, autoMap, mapColumns,
+// Support Signal page. Depends on engine functions (parseCSV, parseTable, autoMap, mapColumns,
 // readSummary, runAudit) and RULES being in scope.
 (function () {
   const $ = (s, el = document) => el.querySelector(s);
@@ -31630,6 +31910,7 @@ function mantelHaenszel(tabs) {
           <p class="s muted">Counted in this order, so a conversation that was both is counted once.</p>
           <div class="audit-rows">${by}</div></div>
       </div>
+      ${a.clock_caution ? `<div class="audit-tile audit-disc"><p>${esc(a.clock_caution)}</p></div>` : ""}
       <div class="audit-tile audit-disc"><p>${esc(a.disclaimer)}</p></div>
       ${demoNote}`;
   }
@@ -31641,20 +31922,65 @@ function mantelHaenszel(tabs) {
   function renderVendor(r) { $("#vendor").innerHTML = r.vendor_questions.map((q) => `<li>${esc(q)}</li>`).join(""); }
 
   // ---------- upload ----------
+  // Read as bytes first, so a workbook or PDF picked by mistake is named before it is
+  // decoded into a row of garbage headers. Throws with a message fit to show.
   function readFile(input) {
-    return new Promise((res, rej) => { const f = input.files[0]; if (!f) return res(null); const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsText(f); });
+    return new Promise((res, rej) => {
+      const f = input.files[0]; if (!f) return res(null);
+      const fr = new FileReader();
+      fr.onload = () => {
+        try {
+          const bytes = new Uint8Array(fr.result);
+          const s = sniffBytes(bytes);
+          if (s.error) return rej(new Error(s.error));
+          res(new TextDecoder(s.encoding).decode(bytes));
+        } catch (e) { rej(e); }
+      };
+      fr.onerror = () => rej(new Error("The browser couldn't read this file. Try choosing it again."));
+      fr.readAsArrayBuffer(f);
+    });
   }
+  // One guard for all three pickers. A throw inside a change handler was an unhandled
+  // rejection: the status line kept its old text and the page looked as if it had
+  // taken the file. The message is the reader's or a plain fallback, never a stack.
+  const guarded = (fn, statusId, reset) => async () => {
+    $("#" + statusId).classList.remove("status-warn");
+    try { await fn(); }
+    catch (e) {
+      reset();
+      const el = $("#" + statusId);
+      el.textContent = e && e.message && !/^[A-Z][a-zA-Z]*Error\b/.test(e.message) && e.message.length < 300
+        ? e.message : "This file couldn't be read. Check it is a CSV or JSON export and try again.";
+      el.classList.add("status-warn");
+    }
+  };
+  // How a JSON file was read, said at upload: which list inside it was taken.
+  const readAs = (t) => (t.format === "csv" ? "" : ` from ${t.format === "jsonl" ? "JSON lines" : "JSON"}${t.json_path ? `, the list under \u201c${t.json_path}\u201d` : ""}`);
   async function onCases() {
     const text = await readFile($("#file-cases"));
     if (!text) return;
-    state.upload = parseCSV(text);
+    // A second cases file starts clean. The date order chosen for the first export, the
+    // status meanings and its history and bot files used to carry over, so upload B was
+    // read with A's choices and A's change log, and nothing said so. History or bot
+    // files picked before the first cases file are kept: that order is normal.
+    const cleared = !!state.upload && !!(state.uploadHistory || state.uploadBot);
+    if (state.upload) {
+      state.uploadHistory = null; state.uploadBot = null;
+      for (const id of ["file-history", "file-bot"]) $("#" + id).value = "";
+      for (const id of ["history-status", "bot-status"]) { $("#" + id).textContent = ""; $("#" + id).classList.remove("status-warn"); }
+    }
+    state.dateOrder = {};
+    state.statusMeaning = {};
+    state.upload = parseTable(text);
+    if (state.upload.error) throw new Error(state.upload.error);
     // Values are passed too: a column no name matches can still be inferred from them.
     const m = mapColumns({ headers: state.upload.headers, rules: RULES, records: state.upload.records });
     state.mapping = m.map;
     state.confidence = m.confidence;
     state.refused = m.refused || {};
     renderMapping();
-    $("#upload-status").textContent = `${state.upload.records.length.toLocaleString()} rows, ${state.upload.headers.length} columns read. Check the mapping, then run.`;
+    $("#upload-status").textContent = `${state.upload.records.length.toLocaleString()} ${state.upload.format === "csv" ? "rows" : "records"}, ${state.upload.headers.length} columns read${readAs(state.upload)}. Check the mapping, then run.${
+      cleared ? " The history and bot files from the previous export were cleared; add them again if they belong to this one." : ""}`;
     renderRead();
   }
 
@@ -31704,6 +32030,15 @@ function mantelHaenszel(tabs) {
       else
         bits.push(`<li><strong>${label} dates could be read either way.</strong> All ${n(o.examined)} values work as day first or month first, so the order is yours to choose in the mapping table. Until then the checks that read dates are held back.</li>`);
     }
+    // Which columns named their time zone. Said once, and only when there is something
+    // to say: all of them, or the awkward case of some and not others.
+    const dated = Object.entries(L.date_order || {}).filter(([, o]) => o && o.values);
+    const names = (a) => a.map(([f]) => esc(((RULES.fields[f] || {}).label || f).toLowerCase())).join(", ").replace(/, ([^,]*)$/, " and $1");
+    const zoned = dated.filter(([, o]) => o.with_zone > 0), plain = dated.filter(([, o]) => !o.with_zone);
+    if (zoned.length && plain.length)
+      bits.push(`<li><strong>Some times name their time zone and some don't.</strong> Times in ${names(zoned)} carry a zone and were converted to UTC. Times in ${names(plain)} carry none and are read as written, so a gap measured between the two can be out by the difference.</li>`);
+    else if (zoned.length)
+      bits.push(`<li><strong>Times name their time zone</strong> and were converted to UTC.</li>`);
     if (twoDigit && RULES.date_order && RULES.date_order.century_rule)
       bits.push(`<li><strong>Two-digit years were read</strong>: ${esc(RULES.date_order.century_rule)}.</li>`);
     if (L.comments) {
@@ -31731,15 +32066,25 @@ function mantelHaenszel(tabs) {
   }
   async function onHistory() {
     const text = await readFile($("#file-history"));
-    state.uploadHistory = text ? parseCSV(text).records : null;
+    const h = text ? parseTable(text) : null;
+    if (h && h.error) throw new Error(h.error);
+    // Renamed to the keys the checks read. A file whose columns weren't recognised
+    // used to pass C2 with nothing counted; now the upload says so, and so does C2.
+    const read = h ? readHistory({ records: h.records, headers: h.headers, rules: RULES }) : null;
+    state.uploadHistory = read ? read.records : null;
     state.statusMeaning = {};
-    $("#history-status").textContent = state.uploadHistory ? `${state.uploadHistory.length.toLocaleString()} change records read.` : "";
+    const WORDS = { case_id: "case ID", changed_at: "time of change", field: "field changed", new_value: "new value" };
+    const gap = read && read.missing.length
+      ? ` No column was recognised as the ${read.missing.map((k) => WORDS[k] || k).join(", ")}, so the history checks can't count anything. Rename those columns to case_id, changed_at, field and new_value.` : "";
+    $("#history-status").textContent = state.uploadHistory ? `${state.uploadHistory.length.toLocaleString()} change records read.${gap}` : "";
+    $("#history-status").classList.toggle("status-warn", !!gap);
   }
   // Mapped in bot scope, so bot synonyms are never offered a case file's columns.
   async function onBot() {
     const text = await readFile($("#file-bot"));
     if (!text) { state.uploadBot = null; $("#bot-status").textContent = ""; return; }
-    const b = parseCSV(text);
+    const b = parseTable(text);
+    if (b.error) throw new Error(b.error);
     state.uploadBot = { records: b.records, headers: b.headers,
       mapping: mapColumns({ headers: b.headers, rules: RULES, scope: "bot", records: b.records }).map };
     const found = Object.keys(state.uploadBot.mapping).filter((k) => k.startsWith("bot_")).length;
@@ -31786,12 +32131,14 @@ function mantelHaenszel(tabs) {
   // The date orders for the current mapping. Computed on demand rather than read off
   // the last render: the mapping table drew before "what was read" did, so the picker
   // the message tells the reader to use was not on the page at all.
-  let orderCache = null, orderKey = "";
+  // Keyed on the file too: two exports with the same column names map the same way,
+  // and the second was handed the first one's date orders.
+  let orderCache = null, orderKey = "", orderFile = null;
   function dateOrdersNow() {
     if (!state.upload) return {};
     const key = JSON.stringify([state.mapping, state.dateOrder]);
-    if (key !== orderKey) {
-      orderKey = key;
+    if (key !== orderKey || orderFile !== state.upload) {
+      orderKey = key; orderFile = state.upload;
       orderCache = dateOrders({ records: state.upload.records, map: state.mapping, rules: RULES,
         scope: "case", chosen: state.dateOrder });
     }
@@ -31890,9 +32237,9 @@ function mantelHaenszel(tabs) {
   }
   document.querySelectorAll("[data-src]").forEach((b) => b.addEventListener("click", () => setSource(b.dataset.src)));
   $("#drivers-toggle").addEventListener("click", () => { state.driversOn = !state.driversOn; updateDrivers(); });
-  $("#file-cases").addEventListener("change", onCases);
-  $("#file-history").addEventListener("change", onHistory);
-  $("#file-bot").addEventListener("change", onBot);
+  $("#file-cases").addEventListener("change", guarded(onCases, "upload-status", () => { state.upload = null; state.mapping = null; $("#mapping").innerHTML = ""; $("#run-upload").disabled = true; renderRead(); }));
+  $("#file-history").addEventListener("change", guarded(onHistory, "history-status", () => { state.uploadHistory = null; }));
+  $("#file-bot").addEventListener("change", guarded(onBot, "bot-status", () => { state.uploadBot = null; }));
   $("#run-upload").addEventListener("click", runUpload);
   $("#copy-report").addEventListener("click", async () => {
     const text = JSON.stringify(state.report, null, 2);

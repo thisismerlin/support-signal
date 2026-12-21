@@ -1,4 +1,4 @@
-// Support Signal page. Depends on engine functions (parseCSV, autoMap, mapColumns,
+// Support Signal page. Depends on engine functions (parseCSV, parseTable, autoMap, mapColumns,
 // readSummary, runAudit) and RULES being in scope.
 (function () {
   const $ = (s, el = document) => el.querySelector(s);
@@ -274,6 +274,7 @@
           <p class="s muted">Counted in this order, so a conversation that was both is counted once.</p>
           <div class="audit-rows">${by}</div></div>
       </div>
+      ${a.clock_caution ? `<div class="audit-tile audit-disc"><p>${esc(a.clock_caution)}</p></div>` : ""}
       <div class="audit-tile audit-disc"><p>${esc(a.disclaimer)}</p></div>
       ${demoNote}`;
   }
@@ -285,20 +286,65 @@
   function renderVendor(r) { $("#vendor").innerHTML = r.vendor_questions.map((q) => `<li>${esc(q)}</li>`).join(""); }
 
   // ---------- upload ----------
+  // Read as bytes first, so a workbook or PDF picked by mistake is named before it is
+  // decoded into a row of garbage headers. Throws with a message fit to show.
   function readFile(input) {
-    return new Promise((res, rej) => { const f = input.files[0]; if (!f) return res(null); const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsText(f); });
+    return new Promise((res, rej) => {
+      const f = input.files[0]; if (!f) return res(null);
+      const fr = new FileReader();
+      fr.onload = () => {
+        try {
+          const bytes = new Uint8Array(fr.result);
+          const s = sniffBytes(bytes);
+          if (s.error) return rej(new Error(s.error));
+          res(new TextDecoder(s.encoding).decode(bytes));
+        } catch (e) { rej(e); }
+      };
+      fr.onerror = () => rej(new Error("The browser couldn't read this file. Try choosing it again."));
+      fr.readAsArrayBuffer(f);
+    });
   }
+  // One guard for all three pickers. A throw inside a change handler was an unhandled
+  // rejection: the status line kept its old text and the page looked as if it had
+  // taken the file. The message is the reader's or a plain fallback, never a stack.
+  const guarded = (fn, statusId, reset) => async () => {
+    $("#" + statusId).classList.remove("status-warn");
+    try { await fn(); }
+    catch (e) {
+      reset();
+      const el = $("#" + statusId);
+      el.textContent = e && e.message && !/^[A-Z][a-zA-Z]*Error\b/.test(e.message) && e.message.length < 300
+        ? e.message : "This file couldn't be read. Check it is a CSV or JSON export and try again.";
+      el.classList.add("status-warn");
+    }
+  };
+  // How a JSON file was read, said at upload: which list inside it was taken.
+  const readAs = (t) => (t.format === "csv" ? "" : ` from ${t.format === "jsonl" ? "JSON lines" : "JSON"}${t.json_path ? `, the list under \u201c${t.json_path}\u201d` : ""}`);
   async function onCases() {
     const text = await readFile($("#file-cases"));
     if (!text) return;
-    state.upload = parseCSV(text);
+    // A second cases file starts clean. The date order chosen for the first export, the
+    // status meanings and its history and bot files used to carry over, so upload B was
+    // read with A's choices and A's change log, and nothing said so. History or bot
+    // files picked before the first cases file are kept: that order is normal.
+    const cleared = !!state.upload && !!(state.uploadHistory || state.uploadBot);
+    if (state.upload) {
+      state.uploadHistory = null; state.uploadBot = null;
+      for (const id of ["file-history", "file-bot"]) $("#" + id).value = "";
+      for (const id of ["history-status", "bot-status"]) { $("#" + id).textContent = ""; $("#" + id).classList.remove("status-warn"); }
+    }
+    state.dateOrder = {};
+    state.statusMeaning = {};
+    state.upload = parseTable(text);
+    if (state.upload.error) throw new Error(state.upload.error);
     // Values are passed too: a column no name matches can still be inferred from them.
     const m = mapColumns({ headers: state.upload.headers, rules: RULES, records: state.upload.records });
     state.mapping = m.map;
     state.confidence = m.confidence;
     state.refused = m.refused || {};
     renderMapping();
-    $("#upload-status").textContent = `${state.upload.records.length.toLocaleString()} rows, ${state.upload.headers.length} columns read. Check the mapping, then run.`;
+    $("#upload-status").textContent = `${state.upload.records.length.toLocaleString()} ${state.upload.format === "csv" ? "rows" : "records"}, ${state.upload.headers.length} columns read${readAs(state.upload)}. Check the mapping, then run.${
+      cleared ? " The history and bot files from the previous export were cleared; add them again if they belong to this one." : ""}`;
     renderRead();
   }
 
@@ -348,6 +394,15 @@
       else
         bits.push(`<li><strong>${label} dates could be read either way.</strong> All ${n(o.examined)} values work as day first or month first, so the order is yours to choose in the mapping table. Until then the checks that read dates are held back.</li>`);
     }
+    // Which columns named their time zone. Said once, and only when there is something
+    // to say: all of them, or the awkward case of some and not others.
+    const dated = Object.entries(L.date_order || {}).filter(([, o]) => o && o.values);
+    const names = (a) => a.map(([f]) => esc(((RULES.fields[f] || {}).label || f).toLowerCase())).join(", ").replace(/, ([^,]*)$/, " and $1");
+    const zoned = dated.filter(([, o]) => o.with_zone > 0), plain = dated.filter(([, o]) => !o.with_zone);
+    if (zoned.length && plain.length)
+      bits.push(`<li><strong>Some times name their time zone and some don't.</strong> Times in ${names(zoned)} carry a zone and were converted to UTC. Times in ${names(plain)} carry none and are read as written, so a gap measured between the two can be out by the difference.</li>`);
+    else if (zoned.length)
+      bits.push(`<li><strong>Times name their time zone</strong> and were converted to UTC.</li>`);
     if (twoDigit && RULES.date_order && RULES.date_order.century_rule)
       bits.push(`<li><strong>Two-digit years were read</strong>: ${esc(RULES.date_order.century_rule)}.</li>`);
     if (L.comments) {
@@ -375,15 +430,25 @@
   }
   async function onHistory() {
     const text = await readFile($("#file-history"));
-    state.uploadHistory = text ? parseCSV(text).records : null;
+    const h = text ? parseTable(text) : null;
+    if (h && h.error) throw new Error(h.error);
+    // Renamed to the keys the checks read. A file whose columns weren't recognised
+    // used to pass C2 with nothing counted; now the upload says so, and so does C2.
+    const read = h ? readHistory({ records: h.records, headers: h.headers, rules: RULES }) : null;
+    state.uploadHistory = read ? read.records : null;
     state.statusMeaning = {};
-    $("#history-status").textContent = state.uploadHistory ? `${state.uploadHistory.length.toLocaleString()} change records read.` : "";
+    const WORDS = { case_id: "case ID", changed_at: "time of change", field: "field changed", new_value: "new value" };
+    const gap = read && read.missing.length
+      ? ` No column was recognised as the ${read.missing.map((k) => WORDS[k] || k).join(", ")}, so the history checks can't count anything. Rename those columns to case_id, changed_at, field and new_value.` : "";
+    $("#history-status").textContent = state.uploadHistory ? `${state.uploadHistory.length.toLocaleString()} change records read.${gap}` : "";
+    $("#history-status").classList.toggle("status-warn", !!gap);
   }
   // Mapped in bot scope, so bot synonyms are never offered a case file's columns.
   async function onBot() {
     const text = await readFile($("#file-bot"));
     if (!text) { state.uploadBot = null; $("#bot-status").textContent = ""; return; }
-    const b = parseCSV(text);
+    const b = parseTable(text);
+    if (b.error) throw new Error(b.error);
     state.uploadBot = { records: b.records, headers: b.headers,
       mapping: mapColumns({ headers: b.headers, rules: RULES, scope: "bot", records: b.records }).map };
     const found = Object.keys(state.uploadBot.mapping).filter((k) => k.startsWith("bot_")).length;
@@ -430,12 +495,14 @@
   // The date orders for the current mapping. Computed on demand rather than read off
   // the last render: the mapping table drew before "what was read" did, so the picker
   // the message tells the reader to use was not on the page at all.
-  let orderCache = null, orderKey = "";
+  // Keyed on the file too: two exports with the same column names map the same way,
+  // and the second was handed the first one's date orders.
+  let orderCache = null, orderKey = "", orderFile = null;
   function dateOrdersNow() {
     if (!state.upload) return {};
     const key = JSON.stringify([state.mapping, state.dateOrder]);
-    if (key !== orderKey) {
-      orderKey = key;
+    if (key !== orderKey || orderFile !== state.upload) {
+      orderKey = key; orderFile = state.upload;
       orderCache = dateOrders({ records: state.upload.records, map: state.mapping, rules: RULES,
         scope: "case", chosen: state.dateOrder });
     }
@@ -534,9 +601,9 @@
   }
   document.querySelectorAll("[data-src]").forEach((b) => b.addEventListener("click", () => setSource(b.dataset.src)));
   $("#drivers-toggle").addEventListener("click", () => { state.driversOn = !state.driversOn; updateDrivers(); });
-  $("#file-cases").addEventListener("change", onCases);
-  $("#file-history").addEventListener("change", onHistory);
-  $("#file-bot").addEventListener("change", onBot);
+  $("#file-cases").addEventListener("change", guarded(onCases, "upload-status", () => { state.upload = null; state.mapping = null; $("#mapping").innerHTML = ""; $("#run-upload").disabled = true; renderRead(); }));
+  $("#file-history").addEventListener("change", guarded(onHistory, "history-status", () => { state.uploadHistory = null; }));
+  $("#file-bot").addEventListener("change", guarded(onBot, "bot-status", () => { state.uploadBot = null; }));
   $("#run-upload").addEventListener("click", runUpload);
   $("#copy-report").addEventListener("click", async () => {
     const text = JSON.stringify(state.report, null, 2);
