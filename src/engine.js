@@ -1094,6 +1094,48 @@ function activeCautions(rules, L) {
 const cautionsFor = (active, reads) =>
   (!reads || !reads.length) ? [] : active.filter((c) => c.reads.some((t) => reads.includes(t)));
 
+// ---------- reasons that hold several problems ----------
+// B12. A wide spread of resolve times inside one reason is the usual sign that the
+// reason holds several problems. Each reason is compared with the typical reason in
+// the same export, never an outside figure. The spread is the middle half of resolve
+// times on a log scale, so a reason that runs 2 to 6 hours and one that runs 2 to 6
+// days count as equally tight. Returns set() argument lists, like statusChecks.
+const hoursText = (h) => (h < 1 ? "under an hour" : h < 48 ? `${Math.round(h)} h` : `${Math.round(h / 24)} days`);
+export function overloadedReasons({ U, real, quotable, clip, def, pct, plural, maxExamples = 3 }) {
+  const P = def.overload;
+  const byReason = new Map();
+  for (const c of U) {
+    if (!real(c.reason) || c._days == null || !(c._days >= 0)) continue;
+    if (!byReason.has(c.reason)) byReason.set(c.reason, []);
+    byReason.get(c.reason).push(c._days * 24);
+  }
+  const judged = [...byReason].filter(([, h]) => h.length >= P.min_cases_per_reason).map(([reason, h]) => {
+    const logs = h.map((x) => Math.log1p(x));
+    return { reason, n: h.length, spread: quantile(logs, 0.75) - quantile(logs, 0.25),
+      lo: quantile(h, 0.25), hi: quantile(h, 0.75) };
+  });
+  if (judged.length < P.min_reasons)
+    return [["B12", "too_few", null, plural(judged.length, "reason"),
+      `Only ${plural(judged.length, "reason")} ${judged.length === 1 ? "has" : "have"} ${P.min_cases_per_reason} or more closed cases, and comparing reasons needs at least ${P.min_reasons}.`]];
+  const typical = median(judged.map((j) => j.spread));
+  // Every reason resolving in the same narrow band leaves nothing to compare against.
+  if (!(typical > 0))
+    return [["B12", "needs_human", null, "No spread", "Resolve times barely vary within any reason, so there is no typical spread to compare against. Check the created and closed columns are the case's own times."]];
+  const flagged = judged.filter((j) => j.spread >= typical * P.spread_factor).sort((a, b) => b.n - a.n);
+  const total = judged.reduce((p, j) => p + j.n, 0);
+  const share = flagged.reduce((p, j) => p + j.n, 0) / total;
+  const head = `${plural(judged.length, "reason")} have ${P.min_cases_per_reason}+ closed cases to compare.`;
+  if (!flagged.length) return [["B12", "pass", 0, "None",
+    `${head} None has a resolve-time spread more than ${P.spread_factor} times the typical reason's.`, { flagged: [] }]];
+  const shown = quotable("reason") ? flagged.slice(0, maxExamples) : [];
+  const names = shown.map((j) => `\u201c${clip(j.reason)}\u201d (middle half ${hoursText(j.lo)} to ${hoursText(j.hi)}, ${plural(j.n, "case")})`).join(", ");
+  const more = flagged.length - shown.length;
+  return [["B12", "warn", share, pct(share),
+    `${head} ${plural(flagged.length, "reason")}, holding ${pct(share)} of those cases, ${flagged.length === 1 ? "spreads" : "spread"} more than ${P.spread_factor} times as wide as the typical reason${
+      names ? `: ${names}${more > 0 ? `, and ${more} more` : ""}` : ""}. A spread this wide often means one reason holds several problems. Sample them before routing or training anything on these reasons.`,
+    { flagged: shown.map((j) => clip(j.reason)), flagged_found: flagged.length }]];
+}
+
 // ---------- change history ----------
 // The engine reads a change record by six fixed keys. Real exports call them CaseId,
 // ticket_id, field_name, OldValue, fromString and so on, and the upload passed them
@@ -1629,7 +1671,12 @@ export function runAudit({ records, mapping, headers = null, history = null, bot
       if (nearDuplicate(names[a], names[b])) nearDups.push([names[a], names[b]]);
     const rare = realReasons.filter(([, k]) => k < 5).length;
     const tail = realReasons.length ? rare / realReasons.length : 0;
-    const outcome = nearDups.length === 0 && tail < 0.2 ? "pass" : nearDups.length <= 3 ? "warn" : "fail";
+    const shape = nearDups.length === 0 && tail < 0.2 ? "pass" : nearDups.length <= 3 ? "warn" : "fail";
+    // The count is judged on its own and the worse of the two stands: an even spread
+    // over hundreds of codes has neither duplicates nor a rare tail to catch it.
+    const sprawl = evalThreshold(realReasons.length, checkDef.B3.sprawl);
+    const RANK = { pass: 0, warn: 1, fail: 2 };
+    const outcome = RANK[sprawl] > RANK[shape] ? sprawl : shape;
     // Both the sentence and the `pairs` extra are capped. The extra mattered most: it
     // was raw, uncapped, and invisible in the page, so it reached the clipboard
     // without ever being seen on screen.
@@ -1639,9 +1686,21 @@ export function runAudit({ records, mapping, headers = null, history = null, bot
       ? `Near-duplicates: ${shown.map(([x, y]) => `\u201c${x}\u201d / \u201c${y}\u201d`).join(", ")}${nearDups.length > shown.length ? `, and ${nearDups.length - shown.length} more` : ""}. `
       : nearDups.length ? `${plural(nearDups.length, "near-duplicate pair")} found. ` : "";
     set("B3", outcome, nearDups.length, `${nearDups.length} pairs`,
-      `${realReasons.length} distinct reasons. ${pairText}${rare} used fewer than 5 times.`,
+      `${realReasons.length} distinct reasons${sprawl === "pass" ? "" : `, more than ${checkDef.B3.sprawl.pass} for an agent to choose between`}. ${pairText}${rare} used fewer than 5 times.`,
       { pairs: shown, pairs_found: nearDups.length });
   } else set("B3", "not_in_export", null, "No reason", "No contact reason column.");
+
+  // B12, reasons that hold several problems. Gated like B3, then its own function.
+  const b12Dates = dateHold("B12");
+  const b12Short = has("reason") ? shortOn(checkDef.B12) : null;
+  const b12Free = has("reason") && !b12Short ? notCategory(checkDef.B12) : null;
+  if (!has("reason")) set("B12", "not_in_export", null, "No reason", "No contact reason column.");
+  else if (b12Short) set("B12", "too_few", null, plural(b12Short.n, "reason"), tooFewDetail(b12Short), { too_few_field: b12Short.field });
+  else if (b12Free) set("B12", "free_text", null, "Free text", freeTextWords("text", b12Free),
+    { title_text: freeTextWords("title", b12Free), free_text_field: b12Free.field });
+  else if (b12Dates) set("B12", b12Dates.outcome, null, b12Dates.display, b12Dates.detail, b12Dates.extra);
+  else if (!has("closed_at")) set("B12", "not_in_export", null, "No close date", "No closed date, so resolve times can't be compared.");
+  else for (const a of overloadedReasons({ U, real, quotable, clip, def: checkDef.B12, pct, plural, maxExamples: MAX_EXAMPLES })) set(...a);
 
   // B4. Held back on an unclear order rather than run: with the dates unread every
   // closed case looks as if it has no closing date, and B4 would report the whole

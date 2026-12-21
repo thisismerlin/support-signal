@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { parseCSV, autoMap, mapColumns, headerVariants, runAudit, evalThreshold, nearDuplicate, collapseRows, readSummary, looksLikeSameFile, parseDate, dateOrderOf, looksLikeDate, twoDigitYearPivot, isClosedStatus, statusTrails, statusLabels, suggestStatusMeaning, hasZone, setStatusWords, parseTable, parseJSONTable, readHistory, historyGaps, sniffBytes, maxOf, minOf, csatValue, csatSummary, csatLow, csatUnanswered } from "../src/engine.js";
+import { parseCSV, autoMap, mapColumns, headerVariants, runAudit, evalThreshold, nearDuplicate, collapseRows, readSummary, looksLikeSameFile, parseDate, dateOrderOf, looksLikeDate, twoDigitYearPivot, isClosedStatus, statusTrails, statusLabels, suggestStatusMeaning, hasZone, setStatusWords, parseTable, parseJSONTable, readHistory, historyGaps, sniffBytes, maxOf, minOf, csatValue, csatSummary, csatLow, csatUnanswered, overloadedReasons } from "../src/engine.js";
 
 const rules = JSON.parse(readFileSync(new URL("../dist/rules.json", import.meta.url)));
 const expected = JSON.parse(readFileSync(new URL("../data/expected.json", import.meta.url)));
@@ -2689,4 +2689,73 @@ test("B8 counts word ratings as scores and a survey sent unanswered as none", ()
   const records = ["Good", "Bad", "offered", "offered"].map((v, i) => ({ case_id: `C${i}`, created_at: "2026-03-01 09:00", closed_at: "2026-03-02 09:00", status: "Solved", csat_score: v }));
   const r = runAudit({ records, mapping: autoMap(headers, rules), headers, rules });
   assert.equal(r.checks.B8.value, 0.5);
+});
+
+// ------------------------------------------------------------ reason sprawl (issue #1)
+// 400 codes used evenly had no rare tail and no near-duplicate names, so B3 passed
+// green while printing "400 distinct reasons".
+test("B3 judges how many distinct reasons there are, not only duplicates and the rare tail", () => {
+  const { headers, records } = load(FILES.snapshot);
+  const run = (n) => runAudit({ records: records.map((r, i) => ({ ...r, reason: `Reason ${i % n}` })), mapping: autoMap(headers, rules), headers, rules }).checks.B3;
+  const wide = run(400);
+  assert.equal(wide.outcome, "fail");
+  assert.match(wide.detail, /400 distinct reasons, more than 60 for an agent to choose between/);
+  assert.equal(run(100).outcome, "warn");
+  // A small, evenly used set is still green, and says nothing about sprawl.
+  const tidy = run(20);
+  assert.equal(tidy.outcome, "pass");
+  assert.doesNotMatch(tidy.detail, /choose between/);
+});
+
+// ------------------------------------------------------------ reasons holding several problems
+// B12 compares each reason's spread of resolve times with the typical reason's in the
+// same export. Built from inline cases: n per reason, each with given resolve hours.
+const b12Run = (spec) => {
+  const headers = ["case_id", "created_at", "closed_at", "status", "reason"];
+  const records = []; let i = 0;
+  const base = Date.parse("2026-03-01T09:00:00Z");
+  for (const [reason, hours] of spec) for (const h of hours) {
+    const iso = (t) => new Date(t).toISOString().slice(0, 16).replace("T", " ");
+    records.push({ case_id: `C${i++}`, created_at: iso(base), closed_at: iso(base + h * 36e5), status: "Solved", reason });
+  }
+  return runAudit({ records, mapping: autoMap(headers, rules), headers, rules }).checks.B12;
+};
+const tight = (centre, n = 40) => Array.from({ length: n }, (_, k) => centre * (0.7 + 0.6 * (k / n)));
+const mixed = (n = 40) => Array.from({ length: n }, (_, k) => (k % 2 ? 0.2 : 200) * (0.8 + 0.4 * (k / n)));
+
+test("B12 flags a reason whose resolve times mix quick and slow problems, and names it", () => {
+  const r = b12Run([["Password", tight(1)], ["Invoices", tight(5)], ["Exports", tight(48)], ["Account changes", mixed()]]);
+  assert.equal(r.outcome, "warn");
+  assert.match(r.detail, /1 reason, holding 25% of those cases, spreads more than 1.5 times/);
+  assert.match(r.detail, /“Account changes” \(middle half/);
+  assert.doesNotMatch(r.detail, /Password|Invoices|Exports/);
+});
+
+test("B12 passes reasons that are each tight, however different their typical times", () => {
+  // A fast reason and a slow one are different, not overloaded: the log scale sees to it.
+  const r = b12Run([["Password", tight(1)], ["Invoices", tight(24)], ["Exports", tight(300)]]);
+  assert.equal(r.outcome, "pass");
+});
+
+test("B12 needs enough cases per reason and enough reasons before it compares", () => {
+  const r = b12Run([["Password", tight(1)], ["Invoices", tight(5)], ["Rare", mixed(10)]]);
+  assert.equal(r.outcome, "too_few");
+  assert.match(r.detail, /Only 2 reasons have 30 or more closed cases/);
+});
+
+test("B12 is not in the export without a reason or a closed date", () => {
+  const headers = ["case_id", "created_at", "status"];
+  const records = [{ case_id: "A", created_at: "2026-03-01 09:00", status: "Open" }];
+  assert.equal(runAudit({ records, mapping: autoMap(headers, rules), headers, rules }).checks.B12.outcome, "not_in_export");
+});
+
+test("B12 never quotes a reason the echo guard refuses", () => {
+  const def = rules.checks.find((c) => c.id === "B12");
+  const U = [["A", 1], ["B", 5], ["C", 48]].flatMap(([r, h]) => tight(h).map((x) => ({ reason: r, _days: x / 24 })))
+    .concat(mixed().map((x) => ({ reason: "Secret reason", _days: x / 24 })));
+  const [[, outcome, , , detail, extra]] = overloadedReasons({ U, real: (v) => !!v, quotable: () => false, clip: (v) => v,
+    def, pct: (x) => `${Math.round(x * 100)}%`, plural: (k, one) => `${k} ${k === 1 ? one : one + "s"}` });
+  assert.equal(outcome, "warn");
+  assert.doesNotMatch(detail, /Secret/);
+  assert.deepEqual(extra.flagged, []);
 });
