@@ -372,9 +372,23 @@ for i, b in enumerate(bots):
         follow_up_case_id=b["follow"], lag_days=b["lag"], account_churned="Yes" if a["churned"] else "No",
     ))
 
+# Bot ratings, with history only. Planted for the audit verdicts: a survey went out on
+# exactly half the conversations and is marked "offered" where nobody answered, so the
+# column looks half full while only 10% of conversations were rated. Counting filled
+# cells instead of answers would turn the low-rating verdict from amber to green. Its
+# own random stream, so nothing else in the bot layer moves.
+rrng = np.random.default_rng([SEED, 3])
+RATED_SHARE, OFFERED_SHARE = 0.10, 0.40
+for want in ("Yes", "No"):    # drawn separately, so the share holds among the claimed ones
+    group = [r for r in bot_rows if r["claimed_resolved"] == want]
+    order = rrng.permutation(len(group))
+    n_rated, n_offered = round(len(group) * RATED_SHARE), round(len(group) * OFFERED_SHARE)
+    for k, i in enumerate(order):
+        group[i]["csat_score"] = int(rrng.integers(1, 6)) if k < n_rated else "offered" if k < n_rated + n_offered else ""
+
 BOT_SNAPSHOT_COLS = ["bot_conversation_id", "started_at", "ended_at", "account_id", "account_size", "product",
                      "intent", "customer_message", "claimed_resolved"]
-BOT_HISTORY_COLS = BOT_SNAPSHOT_COLS + ["reopens", "linked_case_ids"]
+BOT_HISTORY_COLS = BOT_SNAPSHOT_COLS + ["reopens", "linked_case_ids", "csat_score"]
 TRUTH_COLS = ["bot_conversation_id", "planted", "claimed_resolved", "audit_snapshot", "audit_with_history",
               "follow_up_case_id", "lag_days", "account_churned"]
 write(OUT / "larkspur_bot_snapshot.csv", BOT_SNAPSHOT_COLS, bot_rows)
@@ -430,6 +444,10 @@ stats["bot"] = dict(
         within_7=kinds.count("same_theme_7"),
         within_14=kinds.count("same_theme_7") + kinds.count("same_theme_14"),
         within_30=kinds.count("same_theme_7") + kinds.count("same_theme_14") + kinds.count("same_theme_30")),
+    ratings=dict(
+        seed=[SEED, 3],
+        claimed_rated=sum(1 for r in bot_rows if r["claimed_resolved"] == "Yes" and r["csat_score"] not in ("", "offered")),
+        claimed_offered_unanswered=sum(1 for r in bot_rows if r["claimed_resolved"] == "Yes" and r["csat_score"] == "offered")),
     follow_ups_with_near_duplicate_reason=dup_spelt,
     silence_on_churned_accounts=sum(1 for t in truth_rows if t["planted"] == "silence" and t["account_churned"] == "Yes"),
     expected_audit=dict(

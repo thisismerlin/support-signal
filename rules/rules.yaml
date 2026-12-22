@@ -18,9 +18,9 @@
 # SHA, stamped into dist by the deploy workflow -- a commit cannot contain its own SHA,
 # so it is not committed, and an unstamped build says so rather than lying.
 meta:
-  version: 0.16.0
+  version: 0.17.0
   status: draft
-  updated: 2026-12-20
+  updated: 2026-12-22
   outcomes:
     pass: { label: Green, text: The data supports this. }
     warn: { label: Amber, text: Usable with care. The reason says what to watch. }
@@ -204,6 +204,13 @@ fields:
   description:     { label: Description, shape: text, synonyms: [description, body, first message, details, description text, content],
     means: "the customer's first message",
     unlocks: "usable customer wording AI1" }
+  # The person, not the company. A bot audit asks whether the same customer came back,
+  # and an account holds many people: a colleague raising a case the next day is not
+  # the bot failing. `name_only` because a wrong guess here turns an audit verdict
+  # green: "Contact email" and "Contact type" both half-match this name.
+  contact_id:      { label: Contact, shape: id, file: both, name_only: true, synonyms: [contact id, requester id, end user id, chatter id],
+    means: "the ID of the person who got in touch, not their company",
+    unlocks: "whether a bot audit can see the same customer coming back" }
   # `file: both`: the bot export carries account, account size and product columns
   # with the same meaning as the case export's, so they are reused rather than
   # duplicated as bot_* fields. B11 reads account_id off the bot file to tell its
@@ -319,6 +326,10 @@ fields:
   # Deliberately excludes "follow up of", "parent case" and "related case": those
   # belong to the case field follow_up_of, which check B6 reads. A bot link column
   # must never win that header, in either direction.
+  # Two of the five things a bot audit looks for. `name_only`: a column of 0s and 1s or
+  # small numbers fits several bot fields, and its values can't say which it is.
+  bot_rating:           { label: Bot conversation rating, shape: number, file: bot, name_only: true, synonyms: [csat, csat score, bsat score, satisfaction, satisfaction rating, conversation rating, rating] }
+  bot_escalated:        { label: Bot handed over, shape: flag, file: bot, name_only: true, synonyms: [escalated, is escalated, handed off, handoff, handed over, escalated to human] }
   bot_linked_cases:     { label: Linked cases, shape: id, file: bot, synonyms: [linked case ids, linked cases, linked case id, bot linked cases] }
 
 # Survey scores that arrive as words. Some exports carry the rating as "Good" or
@@ -370,7 +381,7 @@ checks:
     reads_fields: [owner_changes, group_changes, reopen_count]
     title: Case history is available
     failure_title: Only a final-state snapshot
-    metric: History file present with its columns recognised (green), present but unreadable (needs a human), count columns only (amber), neither (not in export)
+    metric: History file present with its columns recognised (green), present but unreadable or naming no case in the export (needs a human), count columns only (amber), neither (not in export)
     why: Without history you can't see transfers, reopens or how long cases sat with each team. Standard CSV exports usually leave it out.
     fix: In Zendesk, add ticket metrics fields or pull ticket audits through the API. In Salesforce, turn on field history for Owner and Status and export Case History.
     refs: [zendesk-exports, freshdesk-export, zendesk-ticket-metrics]
@@ -921,6 +932,51 @@ resolution_audit:
     "Not contradicted" means silence, not success. It records only that no
     follow-up case appeared in the window: the customer may have given up, gone
     elsewhere, or left. Never report it as a resolution rate.
+
+# Can this export carry an audit of what the bot claimed? One verdict for each thing an
+# audit looks for after a claimed resolution. This is the step before any audit, this
+# tool's own or anyone else's: a missing column and a clean result look identical in an
+# audit's totals, and only this says which one it was.
+#
+# The verdicts are never added up. An audit that can see reopens and nothing else is
+# not "one fifth ready".
+#
+# Every number here is PROVISIONAL: a starting point to calibrate against real exports.
+# {minutes} and {days} are the audit's own windows, substituted by the engine.
+audit_readiness:
+  params:
+    provisional: true
+    coverage: { dir: higher, pass: 0.9, warn: 0.5 }      # claimed conversations whose follow-up window the case export covers
+    fill: { dir: higher, pass: 0.9, warn: 0.5 }          # conversations with a readable value, or links that reach a case in the file
+    rated: { dir: higher, pass: 0.15, warn: 0.05 }       # conversations the customer actually rated, as B8 uses for cases
+  disclaimer: >-
+    These verdicts say what an audit could see, not what it would find. Something an
+    audit can't see is missing from its totals without a trace, so a low count of
+    failed resolutions means little until these are read.
+  claim:
+    title: What the bot claimed
+    needs: A column saying which conversations the bot counts as resolved.
+  signals:
+    - id: returning
+      title: The same customer coming back
+      short: the same customer coming back
+      needs: The same contact ID in the bot file and the case export, or the IDs of the cases that followed each conversation. Also when each conversation ended, and cases running at least {days} days past it.
+    - id: human_reply
+      title: A person replying after the bot
+      short: a person replying after the bot
+      needs: A case export with one row per comment, giving each comment's time and whether an agent or the customer wrote it, and a contact ID or case link to reach it from the conversation.
+    - id: reopened
+      title: The conversation reopening
+      short: the conversation reopening
+      needs: A reopen count on each bot conversation.
+    - id: low_rating
+      title: A low rating
+      short: a low rating
+      needs: The customer's rating on each bot conversation, with surveys sent but not answered marked as such, and enough customers answering.
+    - id: escalated
+      title: A handover to a person
+      short: a handover to a person
+      needs: A yes or no on each bot conversation saying whether it was handed over, or a contact ID or case link with times to the minute in both files, so a case opened within {minutes} minutes can be seen.
 
 # What the churn driver test may and may not be read as saying. Printed under the
 # chart, because the chart on its own invites the stronger reading.

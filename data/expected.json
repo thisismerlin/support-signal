@@ -63,6 +63,19 @@
     "with_history": { "B11": "pass", "use": "pass", "basis": "case_links" }
   },
 
+  "_audit_readiness": "Can the export carry an audit, one verdict per question. Keyed by case file then bot file. The comment export is the only one that can show a person replying.",
+  "audit_readiness": {
+    "larkspur_snapshot.csv + larkspur_bot_snapshot.csv": {
+      "claim": "pass", "returning": "fail", "human_reply": "not_in_export", "reopened": "not_in_export", "low_rating": "not_in_export", "escalated": "fail"
+    },
+    "larkspur_with_history.csv + larkspur_bot_with_history.csv": {
+      "claim": "pass", "returning": "pass", "human_reply": "not_in_export", "reopened": "pass", "low_rating": "warn", "escalated": "pass"
+    },
+    "larkspur_comment_rows.csv + larkspur_bot_with_history.csv": {
+      "claim": "pass", "returning": "pass", "human_reply": "pass", "reopened": "pass", "low_rating": "warn", "escalated": "pass"
+    }
+  },
+
   "_resolution_audit": "Facts about the audit that the planted counts don't cover.",
   "resolution_audit": {
     "near_duplicate_follow_ups": 16,

@@ -50,7 +50,7 @@
     const notable = L.shape === "one_row_per_comment" || L.duplicate_rows || L.no_id_rows
       || L.conflicts.length || L.derived.length;
     $("#load-note").innerHTML = notable ? loadBlock(L) : "";
-    renderUses(r); renderFix(r); renderStatusMeaning(r); renderAudit(r); renderSignals(r); renderDrivers(r); renderChecks(r); renderVendor(r);
+    renderUses(r); renderFix(r); renderStatusMeaning(r); renderReady(r); renderAudit(r); renderSignals(r); renderDrivers(r); renderChecks(r); renderVendor(r);
     // The build goes next to the versions: a pasted report has to be traceable to the
     // commit that produced it, and "unstamped" is the honest answer for a page opened
     // straight out of a clone rather than served from a deploy.
@@ -97,6 +97,12 @@
     });
   }
 
+  // Verdict words for a question. The check list keeps the outcome labels from the
+  // rules ("Not in export", "Needs a human"); these read as answers, not states.
+  const VERDICT = { pass: "Ready", warn: "Usable with care", fail: "Not ready",
+    not_in_export: "Not in this export", needs_human: "Can't tell yet",
+    too_few: "Can't tell yet", free_text: "Can't tell yet", ambiguous_dates: "Can't tell yet" };
+
   function renderUses(r) {
     // A use that needs a file nobody supplied isn't a verdict on this export, so it
     // stays off the panel until that file arrives.
@@ -110,16 +116,14 @@
           : "";
         return `<li><a href="#check-${id}">${esc(c.title)}</a>${extra}</li>`;
       }).join("");
-      // Verdict words for a use. The check list keeps the outcome labels from the
-      // rules ("Not in export", "Needs a human"); these read as answers, not states.
-      const verdict = { pass: "Ready", warn: "Usable with care", fail: "Not ready",
-        not_in_export: "Not in this export", needs_human: "Can't tell yet",
-        too_few: "Can't tell yet", free_text: "Can't tell yet", ambiguous_dates: "Can't tell yet" }[u.outcome];
+      const verdict = VERDICT[u.outcome];
       return `<article class="use use-${u.outcome}">
         <div class="use-top">${chip(u.outcome === "not_in_export" ? "fail" : u.outcome, verdict)}</div>
         <h3>${esc(u.title)}</h3>
         ${u.too_few_note ? `<p class="use-short">${esc(u.too_few_note)}</p>` : ""}
-        ${bl ? `<p class="use-why">Held back by</p><ul class="use-bl">${bl}</ul>` : `<p class="use-why">Nothing holding it back.</p>`}
+        ${bl ? `<p class="use-why">Held back by</p><ul class="use-bl">${bl}</ul>` : `<p class="use-why">${
+          // The audit running and the audit seeing everything are different claims.
+          u.id === "resolution_audit" ? `It can run. <a href="#ready-section">What it could and couldn't see</a>.` : "Nothing holding it back."}</p>`}
       </article>`;
     }).join("");
   }
@@ -211,6 +215,32 @@
     }).join("");
   }
 
+
+  // ---------- can it carry an audit? ----------
+  // The summary names the questions and never counts them: "three of five" is a score.
+  function renderReady(r) {
+    const a = r.audit_readiness, box = $("#audit-ready");
+    const rowOf = (s, chipHtml) => `<div class="ready-row">${chipHtml}<div><h3>${esc(s.title)}</h3><p>${esc(s.detail)}</p>${
+      s.needs ? `<p><strong>What it takes.</strong> ${esc(s.needs)}</p>` : ""}</div></div>`;
+    let lines;
+    if (!a.supplied) lines = [a.same_file
+      ? "The bot file looks like the case export again, so none of this can be judged yet."
+      : "There is no bot conversations file yet, so this is the list to ask for."];
+    else {
+      const pick = (...o) => a.signals.filter((s) => o.includes(s.outcome)).map((s) => s.short);
+      const list = (x) => x.join(", ").replace(/, ([^,]*)$/, " and $1");
+      lines = [["Could see", pick("pass")], ["Could see, with care", pick("warn")],
+        ["Couldn't see", pick("fail", "not_in_export")], ["Can't tell yet", pick("needs_human", "too_few", "ambiguous_dates")]]
+        .filter(([, x]) => x.length).map(([k, x]) => `${k}: ${list(x)}.`);
+      if (a.claim.outcome !== "pass") lines.unshift("Settle what the bot claimed first. Without that there is nothing to audit.");
+    }
+    box.className = "audit";
+    box.innerHTML = `<div class="audit-tile audit-verdict"><h3>${a.supplied ? "What an audit of these files" : "What an audit would need"}</h3>${lines.map((l) => `<p>${esc(l)}</p>`).join("")}</div>
+      <div class="audit-tile"><div class="ready">${[a.claim, ...a.signals].filter(Boolean).map((s) =>
+        rowOf(s, chip(a.supplied ? s.outcome : "needs_human", a.supplied ? VERDICT[s.outcome] : "Needs the bot file"))).join("")}</div></div>
+      <div class="audit-tile audit-disc"><p>${esc(a.disclaimer)}</p></div>
+      ${state.source !== "upload" ? `<p class="audit-demo">Planted demo data. Larkspur is fictional, and so are these gaps.</p>` : ""}`;
+  }
 
   // ---------- the resolution audit ----------
   // Reads report.resolution_audit and B11 only. Every figure on the demo sources is
@@ -311,40 +341,49 @@
     $("#" + statusId).classList.remove("status-warn");
     try { await fn(); }
     catch (e) {
-      reset();
+      const also = reset() || "";
       const el = $("#" + statusId);
-      el.textContent = e && e.message && !/^[A-Z][a-zA-Z]*Error\b/.test(e.message) && e.message.length < 300
+      const said = e && e.message && !/^[A-Z][a-zA-Z]*Error\b/.test(e.message) && e.message.length < 300
         ? e.message : "This file couldn't be read. Check it is a CSV or JSON export and try again.";
+      el.textContent = also ? `${said.replace(/([^.!?])$/, "$1.")}${also}` : said;
       el.classList.add("status-warn");
     }
   };
   // How a JSON file was read, said at upload: which list inside it was taken.
   const readAs = (t) => (t.format === "csv" ? "" : ` from ${t.format === "jsonl" ? "JSON lines" : "JSON"}${t.json_path ? `, the list under \u201c${t.json_path}\u201d` : ""}`);
-  async function onCases() {
-    const text = await readFile($("#file-cases"));
-    if (!text) return;
-    // A second cases file starts clean. The date order chosen for the first export, the
-    // status meanings and its history and bot files used to carry over, so upload B was
-    // read with A's choices and A's change log, and nothing said so. History or bot
-    // files picked before the first cases file are kept: that order is normal.
-    const cleared = !!state.upload && !!(state.uploadHistory || state.uploadBot);
+  // A replaced cases file takes its history and bot files with it, whether or not the
+  // new one could be read. A failed replacement used to forget the old cases and keep
+  // their companions, so the next good file was read with another export's change log.
+  // Files picked before the first cases file are kept: that order is normal.
+  function dropCompanions() {
+    const had = !!state.upload && !!(state.uploadHistory || state.uploadBot);
     if (state.upload) {
       state.uploadHistory = null; state.uploadBot = null;
       for (const id of ["file-history", "file-bot"]) $("#" + id).value = "";
       for (const id of ["history-status", "bot-status"]) { $("#" + id).textContent = ""; $("#" + id).classList.remove("status-warn"); }
     }
+    return had ? " The history and bot files from the previous export were cleared; add them again if they belong to this one." : "";
+  }
+  async function onCases() {
+    const text = await readFile($("#file-cases"));
+    if (!text) return;
+    // A second cases file starts clean. The date order chosen for the first export, the
+    // status meanings and its history and bot files used to carry over, so upload B was
+    // read with A's choices and A's change log, and nothing said so.
+    // Parsed before anything is dropped, so a file that fails is handled in one place.
+    const next = parseTable(text);
+    if (next.error) throw new Error(next.error);
+    const cleared = dropCompanions();
     state.dateOrder = {};
     state.statusMeaning = {};
-    state.upload = parseTable(text);
-    if (state.upload.error) throw new Error(state.upload.error);
+    state.upload = next;
     // Values are passed too: a column no name matches can still be inferred from them.
     const m = mapColumns({ headers: state.upload.headers, rules: RULES, records: state.upload.records });
     state.mapping = m.map;
     state.confidence = m.confidence;
     state.refused = m.refused || {};
     renderMapping();
-    $("#upload-status").textContent = `${state.upload.records.length.toLocaleString()} ${state.upload.format === "csv" ? "rows" : "records"}, ${state.upload.headers.length} columns read${readAs(state.upload)}. Check the mapping, then run.${
-      cleared ? " The history and bot files from the previous export were cleared; add them again if they belong to this one." : ""}`;
+    $("#upload-status").textContent = `${state.upload.records.length.toLocaleString()} ${state.upload.format === "csv" ? "rows" : "records"}, ${state.upload.headers.length} columns read${readAs(state.upload)}. Check the mapping, then run.${cleared}`;
     renderRead();
   }
 
@@ -601,7 +640,11 @@
   }
   document.querySelectorAll("[data-src]").forEach((b) => b.addEventListener("click", () => setSource(b.dataset.src)));
   $("#drivers-toggle").addEventListener("click", () => { state.driversOn = !state.driversOn; updateDrivers(); });
-  $("#file-cases").addEventListener("change", guarded(onCases, "upload-status", () => { state.upload = null; state.mapping = null; $("#mapping").innerHTML = ""; $("#run-upload").disabled = true; renderRead(); }));
+  $("#file-cases").addEventListener("change", guarded(onCases, "upload-status", () => {
+    const cleared = dropCompanions();   // before the upload is forgotten: it decides whether there is anything to drop
+    state.upload = null; state.mapping = null; $("#mapping").innerHTML = ""; $("#run-upload").disabled = true; renderRead();
+    return cleared;
+  }));
   $("#file-history").addEventListener("change", guarded(onHistory, "history-status", () => { state.uploadHistory = null; }));
   $("#file-bot").addEventListener("change", guarded(onBot, "bot-status", () => { state.uploadBot = null; }));
   $("#run-upload").addEventListener("click", runUpload);

@@ -73,7 +73,8 @@
       "bot_claimed_resolved": "claimed_resolved",
       "bot_customer_message": "customer_message",
       "bot_reopens": "reopens",
-      "bot_linked_cases": "linked_case_ids"
+      "bot_linked_cases": "linked_case_ids",
+      "bot_rating": "csat_score"
     }
   }
 }

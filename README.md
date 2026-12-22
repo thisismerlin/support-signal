@@ -29,6 +29,13 @@ every column count as duplicates. The comment rows are then used, not discarded:
 the wording checks read comment text, and the last update is taken from the
 latest public comment when no column carries it.
 
+**Can this export carry an audit?** After a bot claims a resolution, an audit
+looks for five things: the same customer coming back, a person replying, a
+reopen, a low rating, a handover. A missing column and a clean result both show
+up as zero, so each of the five gets its own verdict on whether your files could
+show it at all, with what to ask for where they can't. The five are never added
+up into a score.
+
 **The bot resolution audit.** When an AI agent says it resolved something, the
 only honest check is what the customer did next. Given a bot conversations
 export, it sorts each claimed resolution into contradicted, not contradicted, or

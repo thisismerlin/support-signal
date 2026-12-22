@@ -216,6 +216,22 @@ if not str(dr.get("survives_label", "")).strip():
 # The audit must be able to say when its two files' clocks can't be compared.
 if not str(r.get("resolution_audit", {}).get("clock_caution", "")).strip():
     errs.append("resolution_audit.clock_caution is missing")
+# The engine computes these five by id, and the page prints their words. One missing
+# would drop a question from the audit verdicts without anyone noticing it had gone.
+ar = r.get("audit_readiness") or {}
+if [x.get("id") for x in ar.get("signals", [])] != ["returning", "human_reply", "reopened", "low_rating", "escalated"]:
+    errs.append("audit_readiness.signals must be returning, human_reply, reopened, low_rating, escalated")
+for x in [dict(ar.get("claim") or {}, id="claim", short="-")] + ar.get("signals", []):
+    errs += [f"audit_readiness {x.get('id')} has no {k}" for k in ("title", "short", "needs") if not str(x.get(k, "")).strip()]
+if not str(ar.get("disclaimer", "")).strip():
+    errs.append("audit_readiness.disclaimer is missing")
+ap = ar.get("params") or {}
+for k in ("coverage", "fill", "rated"):
+    v = ap.get(k) or {}
+    if v.get("dir") != "higher" or not all(isinstance(v.get(x), (int, float)) for x in ("pass", "warn")):
+        errs.append(f"audit_readiness.params.{k} needs dir: higher, pass and warn")
+if ap.get("provisional") is not True:
+    errs.append("audit_readiness.params must be marked provisional: they are not calibrated")
 # The engine splits a status into lower-case words and looks each up in these lists, so
 # an entry with a capital, a space or a hyphen in it could never match anything.
 sw = r.get("status_words") or {}
