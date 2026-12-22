@@ -341,40 +341,49 @@
     $("#" + statusId).classList.remove("status-warn");
     try { await fn(); }
     catch (e) {
-      reset();
+      const also = reset() || "";
       const el = $("#" + statusId);
-      el.textContent = e && e.message && !/^[A-Z][a-zA-Z]*Error\b/.test(e.message) && e.message.length < 300
+      const said = e && e.message && !/^[A-Z][a-zA-Z]*Error\b/.test(e.message) && e.message.length < 300
         ? e.message : "This file couldn't be read. Check it is a CSV or JSON export and try again.";
+      el.textContent = also ? `${said.replace(/([^.!?])$/, "$1.")}${also}` : said;
       el.classList.add("status-warn");
     }
   };
   // How a JSON file was read, said at upload: which list inside it was taken.
   const readAs = (t) => (t.format === "csv" ? "" : ` from ${t.format === "jsonl" ? "JSON lines" : "JSON"}${t.json_path ? `, the list under \u201c${t.json_path}\u201d` : ""}`);
-  async function onCases() {
-    const text = await readFile($("#file-cases"));
-    if (!text) return;
-    // A second cases file starts clean. The date order chosen for the first export, the
-    // status meanings and its history and bot files used to carry over, so upload B was
-    // read with A's choices and A's change log, and nothing said so. History or bot
-    // files picked before the first cases file are kept: that order is normal.
-    const cleared = !!state.upload && !!(state.uploadHistory || state.uploadBot);
+  // A replaced cases file takes its history and bot files with it, whether or not the
+  // new one could be read. A failed replacement used to forget the old cases and keep
+  // their companions, so the next good file was read with another export's change log.
+  // Files picked before the first cases file are kept: that order is normal.
+  function dropCompanions() {
+    const had = !!state.upload && !!(state.uploadHistory || state.uploadBot);
     if (state.upload) {
       state.uploadHistory = null; state.uploadBot = null;
       for (const id of ["file-history", "file-bot"]) $("#" + id).value = "";
       for (const id of ["history-status", "bot-status"]) { $("#" + id).textContent = ""; $("#" + id).classList.remove("status-warn"); }
     }
+    return had ? " The history and bot files from the previous export were cleared; add them again if they belong to this one." : "";
+  }
+  async function onCases() {
+    const text = await readFile($("#file-cases"));
+    if (!text) return;
+    // A second cases file starts clean. The date order chosen for the first export, the
+    // status meanings and its history and bot files used to carry over, so upload B was
+    // read with A's choices and A's change log, and nothing said so.
+    // Parsed before anything is dropped, so a file that fails is handled in one place.
+    const next = parseTable(text);
+    if (next.error) throw new Error(next.error);
+    const cleared = dropCompanions();
     state.dateOrder = {};
     state.statusMeaning = {};
-    state.upload = parseTable(text);
-    if (state.upload.error) throw new Error(state.upload.error);
+    state.upload = next;
     // Values are passed too: a column no name matches can still be inferred from them.
     const m = mapColumns({ headers: state.upload.headers, rules: RULES, records: state.upload.records });
     state.mapping = m.map;
     state.confidence = m.confidence;
     state.refused = m.refused || {};
     renderMapping();
-    $("#upload-status").textContent = `${state.upload.records.length.toLocaleString()} ${state.upload.format === "csv" ? "rows" : "records"}, ${state.upload.headers.length} columns read${readAs(state.upload)}. Check the mapping, then run.${
-      cleared ? " The history and bot files from the previous export were cleared; add them again if they belong to this one." : ""}`;
+    $("#upload-status").textContent = `${state.upload.records.length.toLocaleString()} ${state.upload.format === "csv" ? "rows" : "records"}, ${state.upload.headers.length} columns read${readAs(state.upload)}. Check the mapping, then run.${cleared}`;
     renderRead();
   }
 
@@ -631,7 +640,11 @@
   }
   document.querySelectorAll("[data-src]").forEach((b) => b.addEventListener("click", () => setSource(b.dataset.src)));
   $("#drivers-toggle").addEventListener("click", () => { state.driversOn = !state.driversOn; updateDrivers(); });
-  $("#file-cases").addEventListener("change", guarded(onCases, "upload-status", () => { state.upload = null; state.mapping = null; $("#mapping").innerHTML = ""; $("#run-upload").disabled = true; renderRead(); }));
+  $("#file-cases").addEventListener("change", guarded(onCases, "upload-status", () => {
+    const cleared = dropCompanions();   // before the upload is forgotten: it decides whether there is anything to drop
+    state.upload = null; state.mapping = null; $("#mapping").innerHTML = ""; $("#run-upload").disabled = true; renderRead();
+    return cleared;
+  }));
   $("#file-history").addEventListener("change", guarded(onHistory, "history-status", () => { state.uploadHistory = null; }));
   $("#file-bot").addEventListener("change", guarded(onBot, "bot-status", () => { state.uploadBot = null; }));
   $("#run-upload").addEventListener("click", runUpload);
