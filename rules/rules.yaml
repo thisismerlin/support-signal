@@ -381,7 +381,7 @@ checks:
     reads_fields: [owner_changes, group_changes, reopen_count]
     title: Case history is available
     failure_title: Only a final-state snapshot
-    metric: History file present with its columns recognised (green), present but unreadable (needs a human), count columns only (amber), neither (not in export)
+    metric: History file present with its columns recognised (green), present but unreadable or naming no case in the export (needs a human), count columns only (amber), neither (not in export)
     why: Without history you can't see transfers, reopens or how long cases sat with each team. Standard CSV exports usually leave it out.
     fix: In Zendesk, add ticket metrics fields or pull ticket audits through the API. In Salesforce, turn on field history for Owner and Status and export Case History.
     refs: [zendesk-exports, freshdesk-export, zendesk-ticket-metrics]

@@ -2926,3 +2926,28 @@ test("only a header that says contact ID becomes one", () => {
   const recs = Array.from({ length: 40 }, (_, i) => ({ case_id: `C${i}`, zz: `U-${i}` }));
   assert.equal(mapColumns({ headers: ["case_id", "zz"], rules, records: recs }).map.contact_id, undefined);
 });
+
+// ------------------------------------------------------------ a change log for other cases
+// The log's columns were recognised, so C2 went green, but none of its case IDs was in
+// the case export. Nothing could be counted from it, and every transfer read as zero.
+test("C2 needs a human when no case in the change log is in the case export", () => {
+  const cases = tisCases([["A", "Solved"], ["B", "Solved"]]);
+  const run = (id) => runAudit({ records: cases.records, mapping: autoMap(cases.headers, rules), headers: cases.headers, rules,
+    history: [{ case_id: id, changed_at: "2020-03-01 10:00", field: "Owner", old_value: "x", new_value: "y" }] });
+  const r = run("Z9-SECRET");
+  assert.equal(r.checks.C2.outcome, "needs_human");
+  assert.match(r.checks.C2.detail, /none of the cases the log names is in the case export/);
+  assert.doesNotMatch(JSON.stringify(r), /Z9-SECRET/);
+  // C3 used to go green on another export's dates.
+  assert.equal(r.checks.C3.outcome, "needs_human");
+  // One match is enough for the log to belong to this export.
+  assert.equal(run("A").checks.C2.outcome, "pass");
+  assert.equal(run("A").checks.C3.outcome, "pass");
+});
+
+test("an unmatched change log is never quoted as evidence about escalations", () => {
+  const records = Array.from({ length: 40 }, (_, i) => ({ "Case ID": `A${i}`, Created: "2026-03-01 10:00", Closed: "2026-03-02 10:00", Status: "Closed", Escalated: i < 4 ? "true" : "false" }));
+  const r = runAudit({ records, headers: Object.keys(records[0]), mapping: autoMap(Object.keys(records[0]), rules), rules,
+    history: [{ case_id: "Z", changed_at: "2026-01-01 10:00", field: "Group", old_value: "x", new_value: "Engineering" }] });
+  assert.doesNotMatch(JSON.stringify(r.checks), /history shows/);
+});

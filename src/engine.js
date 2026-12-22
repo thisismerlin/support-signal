@@ -1537,20 +1537,24 @@ export function runAudit({ records, mapping, headers = null, history = null, bot
   const historyRows = history ? history.length : 0;
   const histGaps = historyGaps(history, rules);
   if (histGaps.length) history = null;
-  let hist = null;
+  let hist = null, histOrder = null, strangers = false;
   if (history && history.length) {
     const byCase = new Map();
     let earliest = Infinity;
     // The change log is a separate file with its own column, so it gets its own order.
-    const histOrder = dateOrderOf(history.map((h) => h.changed_at));
+    histOrder = dateOrderOf(history.map((h) => h.changed_at));
     for (const h of history) {
       const t = parseDate(h.changed_at, histOrder.order);
       if (t != null && t < earliest) earliest = t;
       if (!byCase.has(h.case_id)) byCase.set(h.case_id, []);
       byCase.get(h.case_id).push(h);
     }
-    hist = { byCase, earliest, order: histOrder };
-    for (const c of U) {
+    // A log that names no case in this export is another export's log, or one that
+    // numbers cases differently. Counting from it reads as nothing ever moving, so it
+    // is no history at all to the checks below, and C2 and C3 say why.
+    if (U.some((c) => byCase.has(c.case_id))) hist = { byCase, earliest, order: histOrder };
+    else strangers = true;
+    if (hist) for (const c of U) {
       const ev = byCase.get(c.case_id) || [];
       const ownerMoves = ev.filter((e) => /owner|assignee/i.test(e.field)).length;
       if (c._owners == null && ev.length) c._owners = 1 + ownerMoves;
@@ -1568,6 +1572,8 @@ export function runAudit({ records, mapping, headers = null, history = null, bot
   const countCols = ["owner_changes", "group_changes", "reopen_count"].filter((k) => fill(k) > 0);
   if (histGaps.length) set("C2", "needs_human", null, "History unreadable",
     `${historyRows.toLocaleString()} change records loaded, but no column was recognised as ${histGaps.map((k) => HISTORY_WORDS[k] || k).join(", ")}. Rename those columns to case_id, changed_at, field and new_value, or the transfers can't be counted.`);
+  else if (strangers) set("C2", "needs_human", null, "No matching cases",
+    `${history.length.toLocaleString()} change records loaded, but none of the cases the log names is in the case export, so nothing can be counted from it. Check that both files cover the same period and use the same case ID: some systems have both a long internal ID and a short case number.`);
   else if (hist) set("C2", "pass", 1, "History file", `${history.length.toLocaleString()} change records loaded.`);
   else if (countCols.length) set("C2", "warn", 0.5, "Counts only", `Count columns present (${countCols.map((k) => rules.fields[k].label).join(", ")}) but no change log, so you know how many owners, not who or when.`);
   else set("C2", "not_in_export", 0, "Snapshot", "Each case appears only in its final state. Transfers, reopens and time spent with each team can't be seen.");
@@ -1575,6 +1581,7 @@ export function runAudit({ records, mapping, headers = null, history = null, bot
   // C3
   const c3Dates = dateHold("C3");
   if (c3Dates) set("C3", c3Dates.outcome, null, c3Dates.display, c3Dates.detail, c3Dates.extra);
+  else if (strangers) set("C3", "needs_human", null, "No matching cases", "The change log names no case in this export, so it can't say what period it covers here.");
   else if (!hist) set("C3", "not_in_export", null, "No history", "No change log to measure.");
   // A change log whose dates can't be read one way has no earliest change. Formatting
   // that as a date threw, and the throw took the whole report down with it, not just C3.
@@ -1883,8 +1890,8 @@ export function runAudit({ records, mapping, headers = null, history = null, bot
   // Checks defined in the rules but not computed by this engine version. Without an
   // entry here the uses loop below dereferences undefined.
   // Time in each status, from the change log's status rows.
-  const trails = statusTrails(history, hist ? hist.order.order : null);
-  for (const a of statusChecks({ history, trails, order: hist ? hist.order : null, U, fill, status_meaning,
+  const trails = statusTrails(history, histOrder ? histOrder.order : null);
+  for (const a of statusChecks({ history, trails, order: histOrder, U, fill, status_meaning,
     quotable, clip, rules, checkDef, pct })) set(...a);
   // The picker's list: every status, clipped, with the suggestion it starts from.
   // Empty when the status column may not be quoted, so the page offers no picker
