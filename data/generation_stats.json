@@ -30,6 +30,14 @@
       "within_14": 132,
       "within_30": 180
     },
+    "ratings": {
+      "seed": [
+        20261001,
+        3
+      ],
+      "claimed_rated": 120,
+      "claimed_offered_unanswered": 480
+    },
     "follow_ups_with_near_duplicate_reason": 16,
     "silence_on_churned_accounts": 92,
     "expected_audit": {

@@ -391,6 +391,16 @@ footer p { max-width: 86ch; }
 .audit-empty { text-align: center; padding: clamp(28px, 4vw, 44px); }
 .audit-empty h3 { font: 600 1.3rem/1.18 var(--f-display); letter-spacing: -0.022em; }
 .audit-empty p { color: var(--muted); max-width: 46ch; margin-inline: auto; }
+/* Can it carry an audit: one row per question, chip beside the reason. */
+.ready { display: grid; gap: 0; }
+.ready-row { display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: 6px 20px; padding: 20px 0; border-top: 1px solid var(--rule); }
+.ready-row:first-child { border-top: 0; padding-top: 0; }
+.ready-row:last-child { padding-bottom: 0; }
+.ready-row .chip { justify-self: start; align-self: start; }
+.ready-row h3 { font: 600 1.0625rem/1.25 var(--f-display); letter-spacing: -0.018em; }
+.ready-row p { color: var(--muted); font-size: 0.9375rem; margin-top: 4px; }
+.ready-row p strong { color: var(--ink); font-weight: 600; }
+@media (max-width: 640px) { .ready-row { grid-template-columns: minmax(0, 1fr); } }
 /* A use that can't be judged automatically: outlined square, as the chip already draws it. */
 .use-needs_human { color: var(--p-na); }
 .use-needs_human::before { border-radius: 4px; box-shadow: inset 0 0 0 2.5px currentColor; }
@@ -452,6 +462,11 @@ footer p { max-width: 86ch; }
       <div class="section-head"><h2 id="sts-h">What each status means.</h2>
         <p>Whether a status counts as the team's time is your call, not something an export can say. Give each status a meaning and the time-in-status check uses it. The suggestions are a starting point, not a standard.</p></div>
       <div id="status-meaning"></div>
+    </section>
+    <section class="sec" id="ready-section" aria-labelledby="rdy-h">
+      <div class="section-head"><h2 id="rdy-h">Can this export carry an audit?</h2>
+        <p>After a bot says it resolved something, an audit looks for five things. This says which of them your files could show, and what to ask for where they can't.</p></div>
+      <div id="audit-ready"></div>
     </section>
     <section class="sec sec-alt" id="audit-section" aria-labelledby="aud-h">
       <div class="section-head"><h2 id="aud-h">Did the bot's claimed resolutions hold?</h2>

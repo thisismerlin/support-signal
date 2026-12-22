@@ -311,8 +311,8 @@ export function mapColumns({ headers, rules, scope = "case", records = null }) {
         const sc = scorePair(c, v);
         if (sc > best) best = sc;
       }
-      if (best >= NAME_FLOOR) pairs.push({ key, header: h, score: best });
-
+      // `name_only`: a field where a near miss does more harm than a gap. See contact_id.
+      if (best >= (f.name_only ? TRUSTED_NAME : NAME_FLOOR)) pairs.push({ key, header: h, score: best });
     }
   }
   // Best first, then stable by field order and header order, so the result never
@@ -496,7 +496,7 @@ function inferFromValues({ fields, headers, records, map, usedHeader, varying, r
   const guessed = {};
   const taken = new Set();
   for (const [key, f] of fields) {
-    if (map[key] || !f.shape) continue;
+    if (map[key] || !f.shape || f.name_only) continue;
     const fits = [...fit].filter(([h, p]) => {
       if (taken.has(h)) return false;
       // The same rule the name pass applies, applied here too. Without it a column
@@ -1910,6 +1910,9 @@ export function runAudit({ records, mapping, headers = null, history = null, bot
     if (clock.comparable === false) resolution_audit.clock_caution = (rules.resolution_audit || {}).clock_caution || null;
   }
 
+  // ---------- can it carry an audit? ----------
+  const audit_readiness = auditReadiness({ bot, botRows, sameFile: botSameFile, botOrders, U, map, orders, rules, real });
+
   // ---------- uses ----------
   // A use may need a file beyond the case export. It still reports its verdict
   // when that file is absent, so the question stays visible, but it is left out of
@@ -2028,7 +2031,7 @@ export function runAudit({ records, mapping, headers = null, history = null, bot
       bot_claimed: botRows.length ? botClaimed : null, bot_same_as_cases: botSameFile,
       generated: new Date().toISOString() },
     load,
-    checks: R, uses, signals, fixFirst, drivers, resolution_audit, cautions, status_labels,
+    checks: R, uses, signals, fixFirst, drivers, audit_readiness, resolution_audit, cautions, status_labels,
     vendor_questions: rules.vendor_questions,
   };
 }
@@ -2057,6 +2060,239 @@ export function looksLikeSameFile(records, headers, bot) {
   for (const i of [0, records.length >> 1, records.length - 1])
     if (row(records[i]) !== row(bot.records[i])) return false;
   return true;
+}
+
+// ---------- can this export carry an audit? ----------
+// An audit of claimed resolutions looks for five things afterwards. A column that isn't
+// there and a customer who never came back give the same zero, so each of the five gets
+// its own verdict on whether this export could show it at all. Nothing here says what an
+// audit would find, and nothing adds the five up.
+//
+// Each question gathers notes: what was found, how far it gets you, and what is missing.
+// The verdict is the worst note, so a green one has nothing against it.
+const NOTE_RANK = { pass: 0, warn: 1, too_few: 2, needs_human: 2, ambiguous_dates: 2, fail: 3, not_in_export: 4 };
+// Does this value carry a time of day? A date on its own reads as midnight, which puts
+// a handover five minutes later a day out.
+const hasClock = (v) => /\d:\d\d/.test(String(v)) || epochMs(String(v).trim()) != null;
+
+export function auditReadiness({ bot, botRows, sameFile = false, botOrders = {}, U, map, orders = {}, rules, real }) {
+  const spec = rules.audit_readiness, P = spec.params, W = rules.resolution_audit.params;
+  const minN = (rules.evidence_floor || {}).min_cases ?? 30;
+  const days = [...W.return_windows_days].sort((a, b) => a - b);
+  const longest = days[days.length - 1], minutes = W.escalation_within_minutes;
+  const words = (t) => t.replace("{days}", longest).replace("{minutes}", minutes);
+  const supplied = botRows.length > 0 && !sameFile;
+  const n = (x) => x.toLocaleString();
+  const finish = (def, notes) => {
+    const outcome = notes.reduce((a, b) => (NOTE_RANK[b.outcome] > NOTE_RANK[a] ? b.outcome : a), "pass");
+    return { id: def.id || "claim", title: def.title, ...(def.short ? { short: def.short } : {}), outcome,
+      detail: notes.map((x) => x.text).join(" "), needs: outcome === "pass" ? null : words(def.needs) };
+  };
+  const note = (outcome, text) => ({ outcome, text });
+
+  // What the case export brings, whatever the bot file turns out to hold.
+  const idOf = (v) => String(v ?? "").trim().toLowerCase();
+  const people = new Set(U.map((c) => c.contact_id).filter(real).map(idOf).filter(Boolean));
+  const typed = U.filter((c) => c._comments.some((m) => m._at != null && real(m.author_type) && m.author_type));
+
+  // No bot file: nothing to judge, but half the answer is already in the case export,
+  // and knowing it before asking a vendor for the other half saves a round trip.
+  if (!supplied) {
+    const half = {
+      returning: people.size ? "This case export has a contact ID, so the bot file needs the same one."
+        : "This case export has no contact ID, so the bot file would have to carry the IDs of the cases that followed.",
+      human_reply: typed.length ? "This case export has dated comments that say who wrote them."
+        : "This case export has no dated comments saying who wrote them, so a reply can't be seen whatever the bot file holds.",
+      reopened: "This comes from the bot file alone.", low_rating: "This comes from the bot file alone.",
+      escalated: "A yes or no in the bot file is enough.",
+    };
+    return { supplied: false, same_file: sameFile, disclaimer: spec.disclaimer, claim: null,
+      signals: spec.signals.map((s) => ({ id: s.id, title: s.title, short: s.short, outcome: "not_in_export",
+        detail: half[s.id], needs: words(s.needs) })) };
+  }
+
+  const bm = bot.mapping || {};
+  const val = (r, k) => (bm[k] ? String(r[bm[k]] ?? "").trim() : "");
+  const isFlag = (v) => /^(y|yes|true|1|t|n|no|false|0|f)$/i.test(v);
+
+  // ---------- the claim ----------
+  const claims = botRows.map((r) => val(r, "bot_claimed_resolved")).filter(real).filter(Boolean);
+  const claimed = botRows.filter((r) => truthy(val(r, "bot_claimed_resolved")));
+  const claimNotes = [];
+  if (!bm.bot_claimed_resolved) claimNotes.push(note("not_in_export", "No column says which conversations the bot counts as resolved, so there is nothing to audit."));
+  else if (!claims.length) claimNotes.push(note("too_few", "The claimed-resolution column is there but every value is blank."));
+  // Vendors export a state with several values, not a yes or no. That can carry an
+  // audit; it can't be counted here until somebody says which states are the claim.
+  else if (claims.filter(isFlag).length / claims.length < P.fill.warn) {
+    const states = new Set(claims.map(idOf)).size;
+    claimNotes.push(note("needs_human", `The claim column holds ${plural(states, "different value")} rather than yes or no. It can carry an audit once you decide which of them count as resolved. This tool reads only yes or no, so change the column to that before running the audit here.`));
+  } else if (!claimed.length) claimNotes.push(note("too_few", "No conversation is marked as resolved by the bot."));
+  else claimNotes.push(note(claimed.length < minN ? "too_few" : "pass", `${n(claimed.length)} of ${plural(botRows.length, "conversation")} ${claimed.length === 1 ? "is" : "are"} marked as resolved by the bot${claimed.length < minN ? `, below the ${minN} needed to judge anything from` : ""}.`));
+
+  // Judged on the claimed conversations where those can be told apart, since they are
+  // what an audit reads, and on all of them where they can't.
+  const rows = claimed.length ? claimed : botRows;
+  const which = claimed.length ? "claimed conversations" : "conversations";
+
+  // ---------- from a conversation to a case ----------
+  const caseIds = new Set(map.case_id ? U.map((c) => idOf(c.case_id)).filter(Boolean) : []);
+  // One route, the best this export has. Account is last and never enough: it finds a
+  // colleague's unrelated case as readily as the customer's own.
+  const route = (() => {
+    const linkOf = (r) => val(r, "bot_linked_cases").split(/[;,|]/).map(idOf).filter(Boolean);
+    const links = botRows.flatMap(linkOf);
+    if (links.length) {
+      const share = links.filter((x) => caseIds.has(x)).length / links.length;
+      const o = evalThreshold(share, P.fill);
+      if (o !== "fail") return { by: "links", note: note(links.length < minN ? "too_few" : o,
+        `The bot file names the cases that followed, and ${pct(share)} of the ${n(links.length)} named are in the case export.`) };
+    }
+    const bots = rows.map((r) => val(r, "contact_id")).filter(real).map(idOf).filter(Boolean);
+    if (bots.length && people.size) {
+      const met = bots.filter((x) => people.has(x)).length;
+      const spaced = bots.filter((x) => /\s/.test(x)).length / bots.length;
+      if (!met) return { by: null, note: note("fail", "Both files have a contact ID, but no ID appears in both. They probably come from two systems that number people differently.") };
+      if (spaced > 0.5) return { by: "person", note: note("needs_human", "The contact column looks like names rather than IDs, and two people can share a name.") };
+      const f = evalThreshold(bots.length / rows.length, P.fill);
+      return { by: "person", note: note(met < minN ? "too_few" : f,
+        `Both files have a contact ID: ${pct(bots.length / rows.length)} of ${which} carry one, and ${n(met)} of those people also appear in the case export.`) };
+    }
+    if (links.length) return { by: null, note: note("fail", "The bot file names cases that followed, but too few of them are in the case export to follow.") };
+    const one = bots.length ? "Only the bot file has a contact ID" : people.size ? "Only the case export has a contact ID" : null;
+    if (bm.account_id && map.account_id) return { by: null, note: note("fail",
+      `${one ? `${one}. Both files have` : "The two files share only"} an account. An account holds many people, so a colleague's unrelated case would count against the bot.`) };
+    return { by: null, note: note("not_in_export", one ? `${one}, so nothing joins the two files.` : "Nothing in these files joins a bot conversation to a later case.") };
+  })();
+  // The bot and the helpdesk can be one system, where the conversation is the case.
+  const shared = botRows.filter((r) => caseIds.has(idOf(val(r, "bot_conversation_id")))).length;
+  const sameRecord = shared >= minN && evalThreshold(shared / botRows.length, P.fill) !== "fail";
+  const recordNote = note("pass", `${n(shared)} conversations have the same ID as a case, so the case is the same conversation.`);
+
+  // ---------- times ----------
+  const endKey = bm.bot_ended_at ? "bot_ended_at" : bm.bot_started_at ? "bot_started_at" : null;
+  const HELD = ["ambiguous", "mixed", "unreadable"];
+  const ends = endKey ? rows.map((r) => parseDate(val(r, endKey), orderFor(botOrders, endKey))).filter((t) => t != null) : [];
+  const made = U.map((c) => c._created).filter((t) => t != null);
+  const first = minOf(made), last = maxOf(made);
+  // A day's grace at the start: the first case in a file is rarely the minute it begins.
+  const covered = (ms) => ends.filter((t) => t >= first - DAY && t + ms <= last).length / ends.length;
+  // Everything a comparison between the two files' times depends on. `exact` asks for
+  // the minute as well as the day, which a handover needs and a return doesn't.
+  const timeNotes = ({ exact, caseKey = "created_at", caseValues }) => {
+    if (!endKey) return [note("not_in_export", "The bot file doesn't say when a conversation started or ended.")];
+    if (!map[caseKey]) return [note("not_in_export", "The case export has no time to compare it with.")];
+    for (const [o, name] of [[botOrders[endKey], "bot file"], [orders[caseKey], "case export"]])
+      if (o && HELD.includes(o.basis)) return [note(o.basis === "unreadable" ? "fail" : "ambiguous_dates",
+        `The dates in the ${name} ${o.basis === "unreadable" ? "can't be read" : "could be read day-first or month-first"}. Export them year-first.`)];
+    if (!ends.length || !made.length) return [note("too_few", "One of the two files has no dates to compare.")];
+    const out = [];
+    if (endKey === "bot_started_at") out.push(exact
+      ? note("fail", `The bot file says when a conversation started but not when it ended, so ${minutes} minutes after the end can't be placed.`)
+      : note("warn", "The bot file gives a start time but no end time, so a return is counted from the start."));
+    if (exact) {
+      const timed = (vals) => vals.filter(hasClock).length >= vals.length / 2;
+      const flat = [[rows.map((r) => val(r, endKey)).filter(Boolean), "bot file"], [caseValues, "case export"]].filter(([v]) => v.length && !timed(v)).map(([, x]) => x);
+      if (flat.length) return [...out, note("fail", `The ${flat.join(" and the ")} ${flat.length > 1 ? "give" : "gives"} dates without a time of day, so what came first on the same day can't be told.`)];
+      const zone = (o) => (!o || !o.values ? null : o.with_zone === o.values ? "all" : o.with_zone ? "some" : "none");
+      const a = zone(botOrders[endKey]), b = zone(orders[caseKey]);
+      if (a && b && (a !== b || a === "some")) out.push(note("warn", "Not all the times name a time zone, so the two files' clocks may be hours apart."));
+    }
+    // The case export has to run past the conversations, or a return after the last row
+    // is counted as silence.
+    const ms = exact ? minutes * MINUTE : longest * DAY;
+    const share = covered(ms);
+    let o = evalThreshold(share, P.coverage);
+    if (o !== "pass") {
+      const short = !exact && covered(days[0] * DAY);
+      if (o === "fail" && !exact && evalThreshold(short, P.coverage) === "pass") o = "warn";
+      out.push(note(o, `The case export covers the ${exact ? `${minutes} minutes` : `${longest} days`} after only ${pct(share)} of ${which}${
+        !exact ? `, and the ${days[0]} days after ${pct(short)}` : ""}. A return it doesn't cover would look like silence.`));
+    }
+    return out;
+  };
+
+  const notes = {};
+
+  // The same customer coming back. Knowing they came back is not knowing it was about
+  // the same thing, so without a theme on both sides every return counts.
+  notes.returning = [route.note];
+  if (route.by) {
+    notes.returning.push(...timeNotes({ exact: false }));
+    if (route.by === "links") notes.returning[0] = { ...route.note, text: `${route.note.text} That takes the bot file's word that every later case is named.` };
+    const intents = rows.filter((r) => real(val(r, "bot_intent")) && val(r, "bot_intent")).length / rows.length;
+    const reasons = map.reason ? U.filter((c) => real(c.reason) && c.reason).length / Math.max(1, U.length) : 0;
+    const thin = [[intents, "the bot file doesn't say what most conversations were about"], [reasons, "most cases have no contact reason"]]
+      .filter(([x]) => x < P.fill.warn).map(([, t]) => t);
+    if (thin.length) notes.returning.push(note("warn", `You could see that someone came back but not whether it was about the same thing: ${thin.join(", and ")}.`));
+  }
+
+  // A person replying. Needs to know who wrote what, and when, on the case.
+  notes.human_reply = [];
+  const dated = U.flatMap((c) => c._comments).filter((m) => m._at != null);
+  if (!dated.length) notes.human_reply.push(note("not_in_export", "The case export has no dated comments. A case shows that a customer came back, not that anyone answered."));
+  else {
+    const kinds = new Set(dated.map((m) => m.author_type).filter((v) => real(v) && v).map(idOf));
+    if (!kinds.size) notes.human_reply.push(note(map.comment_author ? "needs_human" : "not_in_export", map.comment_author
+      ? "Comments name who wrote them but not whether that was an agent, the customer or the bot."
+      : "Comments don't say who wrote them."));
+    else if (kinds.size < 2) notes.human_reply.push(note("fail", "Every comment has the same author type, so an agent's reply can't be told from the customer's."));
+    else notes.human_reply.push(note(typed.length < minN ? "too_few" : evalThreshold(typed.length / U.length, P.fill),
+      `${pct(typed.length / U.length)} of cases have dated comments that say what kind of author wrote them.`));
+    if (!map.comment_public && !map.comment_private) notes.human_reply.push(note("warn", "Nothing marks internal notes, so a note between agents would count as a reply."));
+    if (sameRecord) notes.human_reply.push(recordNote, note("warn", "Check that the bot's own messages aren't labelled as an agent's."));
+    else notes.human_reply.push(route.note);
+    if (sameRecord || route.by) notes.human_reply.push(...timeNotes({ exact: true, caseKey: "comment_at", caseValues: dated.map((m) => m.at) }));
+  }
+
+  // Reopened. A reopened case is not a reopened bot conversation unless they are one record.
+  const reopenNotes = (vals, total) => {
+    const nums = vals.filter((v) => v !== "" && Number.isFinite(Number(v))).map(Number);
+    const share = nums.length / Math.max(1, total);
+    const o = nums.length < minN ? "too_few" : evalThreshold(share, P.fill);
+    if (o === "too_few" || o === "fail") return [note(o, `Only ${plural(nums.length, "conversation")} ${nums.length === 1 ? "has" : "have"} a readable reopen count.`)];
+    if (!nums.some((x) => x > 0)) return [note("needs_human", `The reopen count is zero on all ${n(nums.length)} conversations that have one. Either nothing reopened or nothing counts it. Ask the vendor which.`)];
+    return [note(o, `${pct(share)} of ${which} have a reopen count.`)];
+  };
+  if (bm.bot_reopens) notes.reopened = reopenNotes(rows.map((r) => val(r, "bot_reopens")), rows.length);
+  else if (sameRecord && map.reopen_count) {
+    const byId = new Map(U.map((c) => [idOf(c.case_id), c]));
+    notes.reopened = [recordNote, ...reopenNotes(rows.map((r) => (byId.get(idOf(val(r, "bot_conversation_id"))) || {}).reopen_count ?? ""), rows.length)];
+  } else notes.reopened = [note("not_in_export", `The bot file has no reopen count.${map.reopen_count ? " The case export has one, but it counts reopened cases, not reopened bot conversations." : ""}`)];
+
+  // A low rating. "Sent" is not a rating, and neither is a minus number: at least one
+  // vendor's documentation gives -1 for a survey offered and not answered.
+  if (!bm.bot_rating) notes.low_rating = [note("not_in_export", `The bot file has no rating.${map.csat_score ? " The case export has survey scores, but those rate the case, not the bot." : ""}`)];
+  else {
+    const given = rows.map((r) => val(r, "bot_rating")).filter((v) => v && real(v));
+    const answers = given.filter((v) => !csatUnanswered(v, rules) && !(Number(v) < 0));
+    const unread = answers.filter((v) => !Number.isFinite(Number(v)) && !csatValue(v, rules)).length;
+    const share = answers.length / rows.length, sent = given.length - answers.length;
+    if (answers.length && unread / answers.length > 0.5) notes.low_rating = [note("needs_human", "The ratings are words this tool doesn't recognise, so someone has to say which ones are low.")];
+    else {
+      const o = answers.length < minN ? "too_few" : evalThreshold(share, P.rated);
+      notes.low_rating = [note(o, `${n(answers.length)} of ${n(rows.length)} ${which} were rated (${pctFloor(share)}).${
+        sent ? ` Another ${n(sent)} were asked and didn't answer, so counting every filled cell would make the response look better than it is.` : ""}${
+        o === "too_few" ? "" : " The rest say nothing either way."}`)];
+    }
+  }
+
+  // A handover. The bot's own flag settles it; failing that, a case opened minutes later.
+  const flags = botRows.map((r) => val(r, "bot_escalated")).filter((v) => v && real(v));
+  if (flags.length) {
+    const read = flags.filter(isFlag).length, on = flags.filter(truthy).length;
+    const o = read < minN ? "too_few" : evalThreshold(read / botRows.length, P.fill);
+    notes.escalated = [read / flags.length < P.fill.warn ? note("needs_human", "The handover column holds words rather than yes or no, so someone has to say which ones mean handed over.")
+      : !on ? note("needs_human", `The handover column never says yes on ${plural(read, "conversation")}. Either the bot never hands over or nothing sets it.`)
+      : note(o, `${pct(read / botRows.length)} of conversations say whether they were handed over.`)];
+  } else {
+    notes.escalated = [route.note];
+    if (route.by) notes.escalated.push(note(route.by === "links" ? "pass" : "warn",
+      `The bot file has no handover column, so a handover has to be read from a case opened within ${minutes} minutes.`),
+      ...timeNotes({ exact: true, caseValues: U.map((c) => c.created_at).filter(Boolean) }));
+  }
+
+  return { supplied: true, disclaimer: spec.disclaimer, claim: finish(spec.claim, claimNotes),
+    signals: spec.signals.map((s) => finish(s, notes[s.id])) };
 }
 
 function resolutionAudit({ bot, botRows, U, byIdKey, rules, basis, real, orders = {} }) {

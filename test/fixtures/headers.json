@@ -50,6 +50,7 @@
     "description",
     "status",
     "priority",
+    "requester_id",
     "created_at",
     "updated_at",
     "assignee_id",
@@ -59,6 +60,7 @@
     "via"
    ],
    "expect": {
+    "contact_id": "requester_id",
     "case_id": "id",
     "subject": "subject",
     "description": "description",
@@ -82,6 +84,7 @@
     "description_text",
     "status",
     "priority",
+    "requester_id",
     "created_at",
     "updated_at",
     "responder_id",
@@ -91,6 +94,7 @@
     "is_escalated"
    ],
    "expect": {
+    "contact_id": "requester_id",
     "case_id": "id",
     "subject": "subject",
     "description": "description_text",

@@ -50,7 +50,7 @@
     const notable = L.shape === "one_row_per_comment" || L.duplicate_rows || L.no_id_rows
       || L.conflicts.length || L.derived.length;
     $("#load-note").innerHTML = notable ? loadBlock(L) : "";
-    renderUses(r); renderFix(r); renderStatusMeaning(r); renderAudit(r); renderSignals(r); renderDrivers(r); renderChecks(r); renderVendor(r);
+    renderUses(r); renderFix(r); renderStatusMeaning(r); renderReady(r); renderAudit(r); renderSignals(r); renderDrivers(r); renderChecks(r); renderVendor(r);
     // The build goes next to the versions: a pasted report has to be traceable to the
     // commit that produced it, and "unstamped" is the honest answer for a page opened
     // straight out of a clone rather than served from a deploy.
@@ -97,6 +97,12 @@
     });
   }
 
+  // Verdict words for a question. The check list keeps the outcome labels from the
+  // rules ("Not in export", "Needs a human"); these read as answers, not states.
+  const VERDICT = { pass: "Ready", warn: "Usable with care", fail: "Not ready",
+    not_in_export: "Not in this export", needs_human: "Can't tell yet",
+    too_few: "Can't tell yet", free_text: "Can't tell yet", ambiguous_dates: "Can't tell yet" };
+
   function renderUses(r) {
     // A use that needs a file nobody supplied isn't a verdict on this export, so it
     // stays off the panel until that file arrives.
@@ -110,16 +116,14 @@
           : "";
         return `<li><a href="#check-${id}">${esc(c.title)}</a>${extra}</li>`;
       }).join("");
-      // Verdict words for a use. The check list keeps the outcome labels from the
-      // rules ("Not in export", "Needs a human"); these read as answers, not states.
-      const verdict = { pass: "Ready", warn: "Usable with care", fail: "Not ready",
-        not_in_export: "Not in this export", needs_human: "Can't tell yet",
-        too_few: "Can't tell yet", free_text: "Can't tell yet", ambiguous_dates: "Can't tell yet" }[u.outcome];
+      const verdict = VERDICT[u.outcome];
       return `<article class="use use-${u.outcome}">
         <div class="use-top">${chip(u.outcome === "not_in_export" ? "fail" : u.outcome, verdict)}</div>
         <h3>${esc(u.title)}</h3>
         ${u.too_few_note ? `<p class="use-short">${esc(u.too_few_note)}</p>` : ""}
-        ${bl ? `<p class="use-why">Held back by</p><ul class="use-bl">${bl}</ul>` : `<p class="use-why">Nothing holding it back.</p>`}
+        ${bl ? `<p class="use-why">Held back by</p><ul class="use-bl">${bl}</ul>` : `<p class="use-why">${
+          // The audit running and the audit seeing everything are different claims.
+          u.id === "resolution_audit" ? `It can run. <a href="#ready-section">What it could and couldn't see</a>.` : "Nothing holding it back."}</p>`}
       </article>`;
     }).join("");
   }
@@ -211,6 +215,32 @@
     }).join("");
   }
 
+
+  // ---------- can it carry an audit? ----------
+  // The summary names the questions and never counts them: "three of five" is a score.
+  function renderReady(r) {
+    const a = r.audit_readiness, box = $("#audit-ready");
+    const rowOf = (s, chipHtml) => `<div class="ready-row">${chipHtml}<div><h3>${esc(s.title)}</h3><p>${esc(s.detail)}</p>${
+      s.needs ? `<p><strong>What it takes.</strong> ${esc(s.needs)}</p>` : ""}</div></div>`;
+    let lines;
+    if (!a.supplied) lines = [a.same_file
+      ? "The bot file looks like the case export again, so none of this can be judged yet."
+      : "There is no bot conversations file yet, so this is the list to ask for."];
+    else {
+      const pick = (...o) => a.signals.filter((s) => o.includes(s.outcome)).map((s) => s.short);
+      const list = (x) => x.join(", ").replace(/, ([^,]*)$/, " and $1");
+      lines = [["Could see", pick("pass")], ["Could see, with care", pick("warn")],
+        ["Couldn't see", pick("fail", "not_in_export")], ["Can't tell yet", pick("needs_human", "too_few", "ambiguous_dates")]]
+        .filter(([, x]) => x.length).map(([k, x]) => `${k}: ${list(x)}.`);
+      if (a.claim.outcome !== "pass") lines.unshift("Settle what the bot claimed first. Without that there is nothing to audit.");
+    }
+    box.className = "audit";
+    box.innerHTML = `<div class="audit-tile audit-verdict"><h3>${a.supplied ? "What an audit of these files" : "What an audit would need"}</h3>${lines.map((l) => `<p>${esc(l)}</p>`).join("")}</div>
+      <div class="audit-tile"><div class="ready">${[a.claim, ...a.signals].filter(Boolean).map((s) =>
+        rowOf(s, chip(a.supplied ? s.outcome : "needs_human", a.supplied ? VERDICT[s.outcome] : "Needs the bot file"))).join("")}</div></div>
+      <div class="audit-tile audit-disc"><p>${esc(a.disclaimer)}</p></div>
+      ${state.source !== "upload" ? `<p class="audit-demo">Planted demo data. Larkspur is fictional, and so are these gaps.</p>` : ""}`;
+  }
 
   // ---------- the resolution audit ----------
   // Reads report.resolution_audit and B11 only. Every figure on the demo sources is

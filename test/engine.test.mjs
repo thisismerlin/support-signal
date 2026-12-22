@@ -2759,3 +2759,170 @@ test("B12 never quotes a reason the echo guard refuses", () => {
   assert.doesNotMatch(detail, /Secret/);
   assert.deepEqual(extra.flagged, []);
 });
+
+// ------------------------------------------------------ can it carry an audit?
+// One verdict per question, against the demo files and then small hand-built ones.
+for (const [pair, want] of Object.entries(expected.audit_readiness)) {
+  const [caseFile, bf] = pair.split(" + ");
+  const { headers, records } = load(caseFile);
+  const a = runAudit({ records, headers, mapping: autoMap(headers, rules), rules, bot: botFile(bf) }).audit_readiness;
+  for (const s of [a.claim, ...a.signals])
+    test(`audit verdicts, ${pair}: ${s.id} is ${want[s.id]}`, () => assert.equal(s.outcome, want[s.id], s.detail));
+}
+
+// 60 people, one case each on 1 March, one bot conversation each half an hour before,
+// and one late case so the export runs well past every window.
+const pad = (x) => String(x).padStart(2, "0");
+const auditCases = (f = () => ({})) => [...Array.from({ length: 60 }, (_, i) => ({ case_id: `K${i}`, created_at: `2026-03-01 10:${pad(i)}`,
+  closed_at: "2026-03-02 10:00", status: "Closed", contact_id: `P${i}`, account_id: `A${i % 5}`, reason: "Login issue", ...f(i) })),
+{ case_id: "LATE", created_at: "2026-06-01 10:00", closed_at: "2026-06-02 10:00", status: "Closed", contact_id: "P999", account_id: "A1", reason: "Login issue", ...f(60) }];
+const auditBots = (f = () => ({})) => Array.from({ length: 60 }, (_, i) => ({ bot_conversation_id: `B${i}`, started_at: `2026-03-01 09:${pad(i)}`,
+  ended_at: `2026-03-01 09:${pad(i)}`, claimed_resolved: "Yes", contact_id: `P${i}`, account_id: `A${i % 5}`, intent: "Login issue", ...f(i) }));
+const drop = (rows, ...ks) => rows.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !ks.includes(k))));
+const readiness = (cases, bots) => {
+  const headers = Object.keys(cases[0]);
+  const bh = bots && Object.keys(bots[0]);
+  const report = runAudit({ records: cases, headers, mapping: autoMap(headers, rules), rules,
+    bot: bots && { records: bots, headers: bh, mapping: autoMap(bh, rules, "bot") } });
+  return Object.assign((id) => (id === "claim" ? report.audit_readiness.claim : report.audit_readiness.signals.find((s) => s.id === id)), { report });
+};
+
+test("audit verdicts: a contact ID in both files shows a return, with no case links", () => {
+  const r = readiness(auditCases(), auditBots());
+  assert.equal(r("returning").outcome, "pass", r("returning").detail);
+  assert.equal(r("returning").needs, null, "nothing to ask for when nothing is missing");
+  assert.equal(r("escalated").outcome, "warn", "a handover read from timing is an inference");
+});
+
+test("audit verdicts: an account alone never shows a return", () => {
+  for (const [c, b] of [[drop(auditCases(), "contact_id"), drop(auditBots(), "contact_id")],
+    [auditCases(), drop(auditBots(), "contact_id")], [drop(auditCases(), "contact_id"), auditBots()]]) {
+    const r = readiness(c, b);
+    assert.equal(r("returning").outcome, "fail");
+    assert.match(r("returning").detail, /colleague/);
+  }
+});
+
+test("audit verdicts: contact IDs from two systems that never meet are red, not green", () => {
+  const r = readiness(auditCases(), auditBots((i) => ({ contact_id: `chat-${i}` })));
+  assert.equal(r("returning").outcome, "fail");
+  assert.match(r("returning").detail, /no ID appears in both/);
+});
+
+test("audit verdicts: names in the contact column are not taken for IDs", () => {
+  const r = readiness(auditCases((i) => ({ contact_id: `Pat Smith${i}` })), auditBots((i) => ({ contact_id: `Pat Smith${i}` })));
+  assert.equal(r("returning").outcome, "needs_human");
+});
+
+test("audit verdicts: links that reach no case fall back, and say so", () => {
+  const dead = auditBots((i) => ({ linked_case_ids: `GONE-${i}` }));
+  assert.equal(readiness(auditCases(), dead)("returning").outcome, "pass", "the contact ID still joins them");
+  const r = readiness(drop(auditCases(), "contact_id"), drop(dead, "contact_id"));
+  assert.equal(r("returning").outcome, "fail");
+  assert.match(r("returning").detail, /too few of them are in the case export/);
+});
+
+test("audit verdicts: a case export that stops too soon can't show silence", () => {
+  const none = readiness(auditCases().slice(0, 60), auditBots());
+  assert.equal(none("returning").outcome, "fail");
+  assert.match(none("returning").detail, /would look like silence/);
+  // Eight days past the conversations: the short window is covered and the long one isn't.
+  const some = auditCases(); some[60].created_at = "2026-03-09 12:00";
+  assert.equal(readiness(some, auditBots())("returning").outcome, "warn");
+});
+
+test("audit verdicts: no theme on one side costs a return its green", () => {
+  const r = readiness(auditCases(), drop(auditBots(), "intent"));
+  assert.equal(r("returning").outcome, "warn");
+  assert.match(r("returning").detail, /not whether it was about the same thing/);
+});
+
+test("audit verdicts: a handover needs minutes, an end time and clocks that agree", () => {
+  const dates = readiness(auditCases(), auditBots(() => ({ ended_at: "2026-03-01" })));
+  assert.equal(dates("escalated").outcome, "fail");
+  assert.match(dates("escalated").detail, /without a time of day/);
+  assert.equal(dates("returning").outcome, "pass", "a return is counted in days");
+  assert.equal(readiness(auditCases(), drop(auditBots(), "ended_at"))("escalated").outcome, "fail");
+  assert.match(readiness(auditCases(), auditBots((i) => ({ ended_at: `2026-03-01T09:${pad(i)}:00Z` })))("escalated").detail, /clocks may be hours apart/);
+});
+
+test("audit verdicts: dates nobody can order are said to be so", () => {
+  const r = readiness(auditCases(), auditBots(() => ({ ended_at: "03/01/2026 09:10", started_at: "03/01/2026 09:00" })));
+  assert.equal(r("returning").outcome, "ambiguous_dates");
+});
+
+test("audit verdicts: the bot's own handover flag settles it, unless it is never set", () => {
+  const joinless = (f) => readiness(drop(auditCases(), "contact_id"), drop(auditBots(f), "contact_id"))("escalated").outcome;
+  assert.equal(joinless((i) => ({ is_escalated: i % 4 ? "false" : "true" })), "pass");
+  assert.equal(joinless(() => ({ is_escalated: "false" })), "needs_human");
+  assert.equal(joinless((i) => ({ is_escalated: i % 2 ? "Tier 2" : "Billing" })), "needs_human");
+});
+
+test("audit verdicts: reopens are read from the bot file, never borrowed from cases", () => {
+  const borrowed = readiness(auditCases(() => ({ reopens: 1 })), auditBots());
+  assert.equal(borrowed("reopened").outcome, "not_in_export");
+  assert.match(borrowed("reopened").detail, /not reopened bot conversations/);
+  assert.equal(readiness(auditCases(), auditBots((i) => ({ reopens: i % 9 ? 0 : 1 })))("reopened").outcome, "pass");
+  assert.equal(readiness(auditCases(), auditBots(() => ({ reopens: 0 })))("reopened").outcome, "needs_human");
+  assert.equal(readiness(auditCases(), auditBots((i) => ({ reopens: i < 5 ? 1 : "" })))("reopened").outcome, "too_few");
+  // One system, one record: there the case's reopen count is the conversation's.
+  assert.equal(readiness(auditCases((i) => ({ reopens: i % 9 ? 0 : 1 })), auditBots((i) => ({ bot_conversation_id: `K${i}` })))("reopened").outcome, "pass");
+});
+
+test("audit verdicts: a survey sent is not a rating given", () => {
+  const rated = (f) => readiness(auditCases(), auditBots((i) => ({ csat_score: f(i) })))("low_rating");
+  assert.equal(rated((i) => (i % 5) + 1).outcome, "pass");
+  assert.equal(rated((i) => (i < 5 ? 4 : "offered")).outcome, "too_few");
+  assert.equal(rated((i) => (i < 5 ? 4 : -1)).outcome, "too_few", "a minus number is a survey nobody answered");
+  assert.equal(rated((i) => (i % 2 ? "Fabuleux" : "Bof")).outcome, "needs_human");
+});
+
+test("audit verdicts: a claim column of states carries an audit once someone reads it", () => {
+  const r = readiness(auditCases(), auditBots((i) => ({ claimed_resolved: i % 2 ? "assumed_resolution" : "confirmed_resolution" })));
+  assert.equal(r("claim").outcome, "needs_human");
+  assert.match(r("claim").detail, /2 different values/);
+  assert.equal(r("returning").outcome, "pass", "the other questions are still answered");
+  assert.equal(readiness(auditCases(), drop(auditBots(), "claimed_resolved"))("claim").outcome, "not_in_export");
+  assert.equal(readiness(auditCases(), auditBots(() => ({ claimed_resolved: "No" })))("claim").outcome, "too_few");
+});
+
+test("audit verdicts: a person replying needs to know who wrote what", () => {
+  const talk = (extra) => auditCases().flatMap((c) => [0, 1].map((k) => ({ ...c, comment_id: `${c.case_id}-${k}`,
+    comment_created_at: c.created_at.replace("10:", `1${k + 1}:`), comment_body: `line ${k}`, ...extra(k) })));
+  const full = (k) => ({ comment_author_type: k ? "Agent" : "Customer", comment_public: "Yes" });
+  const of = (extra) => readiness(talk(extra), auditBots())("human_reply");
+  assert.equal(of(full).outcome, "pass", of(full).detail);
+  assert.equal(of((k) => ({ ...full(k), comment_author_type: "Agent" })).outcome, "fail");
+  assert.equal(of((k) => ({ comment_author_type: full(k).comment_author_type })).outcome, "warn", "internal notes unmarked");
+  assert.equal(of((k) => ({ comment_author: `U${k}`, comment_public: "Yes" })).outcome, "needs_human");
+});
+
+test("audit verdicts: with no bot file, or the case file twice, nothing is judged", () => {
+  const cases = auditCases();
+  for (const [r, same] of [[readiness(cases, null), false], [readiness(cases, cases), true]]) {
+    const a = r.report.audit_readiness;
+    assert.equal(a.supplied, false);
+    assert.equal(a.same_file, same);
+    assert.ok(a.signals.every((s) => s.outcome === "not_in_export" && s.needs));
+    assert.match(r("returning").detail, /has a contact ID/);
+  }
+});
+
+test("audit verdicts: nothing from the files is quoted, and there is no total", () => {
+  const r = readiness(auditCases((i) => ({ contact_id: `secret-${i}` })), auditBots((i) => ({ contact_id: `secret-${i}`,
+    claimed_resolved: "secret state", csat_score: "secret word", is_escalated: "secret team" })));
+  const text = JSON.stringify(r.report.audit_readiness);
+  assert.ok(!text.includes("secret"), text);
+  assert.ok(!/\{(days|minutes)\}/.test(text), "a placeholder was left in");
+  assert.deepEqual(Object.keys(r.report.audit_readiness).sort(), ["claim", "disclaimer", "signals", "supplied"]);
+});
+
+// A wrong guess at who the customer is would turn a red verdict green.
+test("only a header that says contact ID becomes one", () => {
+  for (const h of ["Contact email", "Contact type", "Contact name", "User ID", "Customer name"])
+    assert.notEqual(autoMap(["case_id", h], rules).contact_id, h, h);
+  for (const h of ["ContactId", "requester_id", "End User ID", "chatter_id"])
+    assert.equal(autoMap(["case_id", h], rules).contact_id, h, h);
+  const recs = Array.from({ length: 40 }, (_, i) => ({ case_id: `C${i}`, zz: `U-${i}` }));
+  assert.equal(mapColumns({ headers: ["case_id", "zz"], rules, records: recs }).map.contact_id, undefined);
+});
