@@ -181,6 +181,15 @@ for a in accounts:
             if when >= HISTORY_START:
                 history.append(dict(case_id=row["case_id"], changed_at=iso(when), field=field, old_value=old, new_value=new))
 
+# planted: password resets are the one well documented reason, so the ranked shortlist has
+# something to mark "try an agent" beside quick reasons nobody has written up. Its own
+# random stream, and before the duplicates, so no other value in any file moves.
+krng = np.random.default_rng([SEED, 4])
+for row in cases:
+    if row["reason"] == "Password reset" and row["closed_at"] and not (row["resolution_note"] or row["linked_article"]):
+        if krng.random() < 0.7:
+            row["linked_article"] = ARTICLES[krng.integers(len(ARTICLES))]
+
 # planted date errors: about 1% closed before created
 closed_rows = [r for r in cases if r["closed_at"]]
 for r in rng.choice(len(closed_rows), size=int(len(closed_rows) * 0.011), replace=False):

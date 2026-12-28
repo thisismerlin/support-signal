@@ -50,7 +50,7 @@
     const notable = L.shape === "one_row_per_comment" || L.duplicate_rows || L.no_id_rows
       || L.conflicts.length || L.derived.length;
     $("#load-note").innerHTML = notable ? loadBlock(L) : "";
-    renderUses(r); renderFix(r); renderStatusMeaning(r); renderReady(r); renderAudit(r); renderSignals(r); renderDrivers(r); renderChecks(r); renderVendor(r);
+    renderUses(r); renderFix(r); renderStatusMeaning(r); renderReady(r); renderAudit(r); renderShortlist(r); renderSignals(r); renderDrivers(r); renderChecks(r); renderVendor(r);
     // The build goes next to the versions: a pasted report has to be traceable to the
     // commit that produced it, and "unstamped" is the honest answer for a page opened
     // straight out of a clone rather than served from a deploy.
@@ -135,14 +135,33 @@
     }).join("") || "<li>Nothing urgent.</li>";
   }
 
+  // Locked and too-few are both "no number here, and this is why". They are kept
+  // apart because the answer differs: locked waits on a check, too few waits on
+  // the data. Anything with a reason and no headline renders as a reason, so a new
+  // state can never fall through to "On" and print an empty headline.
+  const STATE = { locked: "Locked", too_few: "Too few to judge", free_text: "Looks like free text",
+    ambiguous_dates: "Date order unclear" };
+
+  // The one signal that is a list to act on, so it has a section and not a card.
+  // Each mark borrows a verdict's shape; "keep with a person" is not a fault, so not red.
+  const MARK_CHIP = { try_agent: "pass", fix_knowledge: "warn", keep_person: "not_in_export", cant_tell: "needs_human" };
+  function renderShortlist(r) {
+    const s = r.signals.find((x) => x.id === "agent_shortlist"), box = $("#shortlist");
+    if (STATE[s.state]) {
+      box.innerHTML = `<div class="audit-tile audit-verdict"><h3>${STATE[s.state]}</h3><p>${esc(s.reason)}</p></div>`;
+      return;
+    }
+    box.innerHTML = `<div class="audit-tile audit-verdict"><h3>${esc(s.headline)}</h3>${s.detail ? `<p>${esc(s.detail)}</p>` : ""}${
+      (s.cautions || []).map((x) => `<p><strong>${esc(x.title)}.</strong> ${esc(x.text)}</p>`).join("")}</div>
+      <div class="audit-tile"><div class="ready">${s.items.map((x) => `<div class="ready-row">${chip(MARK_CHIP[x.mark], x.mark_label)}<div>
+        <h3>${x.rank}. ${esc(x.reason)}</h3><p><strong>${x.cases.toLocaleString()} ${x.cases === 1 ? "case" : "cases"}, ${pctOf(x.share, 1)}.</strong> ${esc(x.why)}${
+          x.counted_with ? ` Counted with ${x.counted_with.map((n) => `\u201c${esc(n)}\u201d`).join(", ")}.` : ""}</p></div></div>`).join("")}</div></div>
+      <div class="audit-tile audit-disc"><p>${esc(s.disclaimer)}</p></div>
+      ${state.source !== "upload" ? `<p class="audit-demo">Planted demo data. Larkspur is fictional, and so are these reasons.</p>` : ""}`;
+  }
+
   function renderSignals(r) {
-    $("#signals").innerHTML = r.signals.map((s) => {
-      // Locked and too-few are both "no number here, and this is why". They are kept
-      // apart because the answer differs: locked waits on a check, too few waits on
-      // the data. Anything with a reason and no headline renders as a reason, so a new
-      // state can never fall through to "On" and print an empty headline.
-      const STATE = { locked: "Locked", too_few: "Too few to judge", free_text: "Looks like free text",
-        ambiguous_dates: "Date order unclear" };
+    $("#signals").innerHTML = r.signals.filter((s) => s.id !== "agent_shortlist").map((s) => {
       if (STATE[s.state]) return `<article class="sig sig-${s.state}"><p class="sig-state">${STATE[s.state]}</p><h3>${esc(s.title)}</h3><p class="sig-shows">${esc(s.shows)}</p><p class="sig-reason">${esc(s.reason)}</p></article>`;
       const rows = (s.rows || []).map((row) => `<tr>${row.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("");
       return `<article class="sig sig-${s.state}"><p class="sig-state">${s.state === "caution" ? "On, with care" : "On"}</p><h3>${esc(s.title)}</h3>

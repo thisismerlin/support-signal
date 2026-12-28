@@ -36,6 +36,12 @@ up as zero, so each of the five gets its own verdict on whether your files could
 show it at all, with what to ask for where they can't. The five are never added
 up into a score.
 
+**Where would you try an agent first?** The few contact reasons that make up 80%
+of your cases, most common first, each marked: try an agent, fix the knowledge
+first, keep with a person, or can't tell yet. It is a shortlist to test. Case data
+can't show whether an answer needs account access or a judgement call, so there is
+no forecast of how many cases an agent would resolve.
+
 **The bot resolution audit.** When an AI agent says it resolved something, the
 only honest check is what the customer did next. Given a bot conversations
 export, it sorts each claimed resolution into contradicted, not contradicted, or
@@ -49,8 +55,9 @@ can't tell. "Not contradicted" means silence, not success.
 - **The report quotes a little of your data back, so check it before sharing.**
   Running in the browser is only half of it: a report you paste elsewhere has to
   be safe to paste. The report quotes only short labels from the columns you
-  mapped as contact reason and group or queue — at most three of them, clipped to
-  40 characters, and never from a column holding prose. Nothing else from your
+  mapped as contact reason and group or queue, clipped to 40 characters, and never
+  from a column holding prose. No sentence quotes more than three; the ranked agent
+  shortlist names up to fifteen reasons. Nothing else from your
   export is quoted anywhere, and case and conversation IDs are not echoed at all.
   But the rule is about the shape of a value, not what it means: a column of
   customer or agent names mapped to reason or group would be quoted under it. So
