@@ -30057,8 +30057,10 @@ const themeKey = (s) =>
   String(s).toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim().replace(/s\b/g, "").replace(/ /g, "");
 const acronym = (s) => String(s).toLowerCase().split(/[\s\-]+/).filter(Boolean).map((w) => w[0]).join("");
 // "Login issue" / "Login Issues" by key; "SSO" / "Single sign-on" by initials.
+// The key keeps only a-z and 0-9, so two reasons in Cyrillic or Japanese both came out
+// empty and matched each other: an empty key says nothing about either name.
 function nearDuplicate(x, y) {
-  return themeKey(x) === themeKey(y) ||
+  return plainEqual(x, y) || (themeKey(x) !== "" && themeKey(x) === themeKey(y)) ||
     (x.length <= 5 && x.toLowerCase() === acronym(y)) ||
     (y.length <= 5 && y.toLowerCase() === acronym(x));
 }

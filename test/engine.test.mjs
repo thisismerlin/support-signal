@@ -3026,3 +3026,10 @@ test("shortlist reasons go through the echo guard", () => {
   const prose = `${"x".repeat(100)} please`;
   assert.equal(shortlistOf([{ reason: prose, n: 100, hours: 4 }]).items[0].reason, "Reason 1");
 });
+
+test("reasons in another alphabet are not near-duplicates of each other", () => {
+  assert.equal(nearDuplicate("Оплата", "Доставка"), false);
+  assert.equal(nearDuplicate("Оплата", "оплата "), true);
+  const s = shortlistOf([{ reason: "Оплата", n: 100, hours: 4 }, { reason: "Доставка", n: 90, hours: 4 }]);
+  assert.equal(s.reasons, 2);
+});
