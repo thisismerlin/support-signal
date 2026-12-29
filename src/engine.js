@@ -703,8 +703,10 @@ export const themeKey = (s) =>
   String(s).toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim().replace(/s\b/g, "").replace(/ /g, "");
 const acronym = (s) => String(s).toLowerCase().split(/[\s\-]+/).filter(Boolean).map((w) => w[0]).join("");
 // "Login issue" / "Login Issues" by key; "SSO" / "Single sign-on" by initials.
+// The key keeps only a-z and 0-9, so two reasons in Cyrillic or Japanese both came out
+// empty and matched each other: an empty key says nothing about either name.
 export function nearDuplicate(x, y) {
-  return themeKey(x) === themeKey(y) ||
+  return plainEqual(x, y) || (themeKey(x) !== "" && themeKey(x) === themeKey(y)) ||
     (x.length <= 5 && x.toLowerCase() === acronym(y)) ||
     (y.length <= 5 && y.toLowerCase() === acronym(x));
 }
@@ -1101,8 +1103,7 @@ const cautionsFor = (active, reads) =>
 // times on a log scale, so a reason that runs 2 to 6 hours and one that runs 2 to 6
 // days count as equally tight. Returns set() argument lists, like statusChecks.
 const hoursText = (h) => (h < 1 ? "under an hour" : h < 48 ? `${Math.round(h)} h` : `${Math.round(h / 24)} days`);
-export function overloadedReasons({ U, real, quotable, clip, def, pct, plural, maxExamples = 3 }) {
-  const P = def.overload;
+function reasonSpreads({ U, real, P }) {
   const byReason = new Map();
   for (const c of U) {
     if (!real(c.reason) || c._days == null || !(c._days >= 0)) continue;
@@ -1114,14 +1115,20 @@ export function overloadedReasons({ U, real, quotable, clip, def, pct, plural, m
     return { reason, n: h.length, spread: quantile(logs, 0.75) - quantile(logs, 0.25),
       lo: quantile(h, 0.25), hi: quantile(h, 0.75) };
   });
+  const typical = median(judged.map((j) => j.spread));
+  const flagged = judged.length >= P.min_reasons && typical > 0
+    ? judged.filter((j) => j.spread >= typical * P.spread_factor).sort((a, b) => b.n - a.n) : [];
+  return { judged, typical, flagged };
+}
+export function overloadedReasons({ U, real, quotable, clip, def, pct, plural, maxExamples = 3 }) {
+  const P = def.overload;
+  const { judged, typical, flagged } = reasonSpreads({ U, real, P });
   if (judged.length < P.min_reasons)
     return [["B12", "too_few", null, plural(judged.length, "reason"),
       `Only ${plural(judged.length, "reason")} ${judged.length === 1 ? "has" : "have"} ${P.min_cases_per_reason} or more closed cases, and comparing reasons needs at least ${P.min_reasons}.`]];
-  const typical = median(judged.map((j) => j.spread));
   // Every reason resolving in the same narrow band leaves nothing to compare against.
   if (!(typical > 0))
     return [["B12", "needs_human", null, "No spread", "Resolve times barely vary within any reason, so there is no typical spread to compare against. Check the created and closed columns are the case's own times."]];
-  const flagged = judged.filter((j) => j.spread >= typical * P.spread_factor).sort((a, b) => b.n - a.n);
   const total = judged.reduce((p, j) => p + j.n, 0);
   const share = flagged.reduce((p, j) => p + j.n, 0) / total;
   const head = `${plural(judged.length, "reason")} have ${P.min_cases_per_reason}+ closed cases to compare.`;
@@ -1134,6 +1141,73 @@ export function overloadedReasons({ U, real, quotable, clip, def, pct, plural, m
     `${head} ${plural(flagged.length, "reason")}, holding ${pct(share)} of those cases, ${flagged.length === 1 ? "spreads" : "spread"} more than ${P.spread_factor} times as wide as the typical reason${
       names ? `: ${names}${more > 0 ? `, and ${more} more` : ""}` : ""}. A spread this wide often means one reason holds several problems. Sample them before routing or training anything on these reasons.`,
     { flagged: shown.map((j) => clip(j.reason)), flagged_found: flagged.length }]];
+}
+
+// ---------- the ranked shortlist ----------
+// The few reasons that make up most of the demand, most common first, each marked for an
+// agent, for better knowledge or for a person. Case data can only suggest what to test,
+// so a reason that is neither clearly quick nor clearly slow is "can't tell", not a guess.
+export function agentShortlist({ U, real, quotable, clip, rules, def, hasDocs }) {
+  const P = def.params, F = rules.agent_fit;
+  const checkOf = (id) => rules.checks.find((c) => c.id === id);
+  const documented = checkOf("AI4").threshold.pass;
+  const isTeam = (v) => rules.team_words.some((w) => new RegExp(`\\b${w}\\b`, "i").test(v));
+  const byName = new Map();
+  for (const c of U) {
+    if (!real(c.reason) || isTeam(c.reason)) continue;
+    if (!byName.has(c.reason)) byName.set(c.reason, []);
+    byName.get(c.reason).push(c);
+  }
+  // "Login issue" and "Login Issues" are one line of demand. Ranked apart, a split reason
+  // drops down the list, or off it, because of its spelling. The commoner name leads.
+  const groups = [];
+  for (const [name, cases] of [...byName].sort((a, b) => b[1].length - a[1].length)) {
+    const g = groups.find((x) => nearDuplicate(x.names[0], name));
+    if (g) { g.names.push(name); g.cases = g.cases.concat(cases); }
+    else groups.push({ names: [name], cases });
+  }
+  groups.sort((a, b) => b.cases.length - a.cases.length);
+  const total = groups.reduce((s, g) => s + g.cases.length, 0);
+  if (!total) return null;
+  let running = 0;
+  const top = [];
+  for (const g of groups) {
+    if (running / total >= P.demand_share) break;
+    running += g.cases.length;
+    top.push(g);
+  }
+  const mixed = new Set(reasonSpreads({ U, real, P: checkOf("B12").overload }).flagged.map((j) => j.reason));
+  const one = (x) => x.toFixed(1);
+  const judge = (g) => {
+    const closed = g.cases.filter((c) => c._days != null && c._days >= 0);
+    if (closed.length < P.min_closed_per_reason)
+      return ["cant_tell", `Only ${plural(closed.length, "closed case")} with usable dates, and ${P.min_closed_per_reason} are needed to judge a reason.`];
+    const days = median(closed.map((c) => c._days));
+    // An average over a handful of cases is not the reason's average.
+    const known = closed.filter((c) => c._owners != null);
+    const owners = known.length >= P.min_closed_per_reason ? known.reduce((s, c) => s + c._owners, 0) / known.length : null;
+    const doc = hasDocs ? closed.filter((c) => real(c.resolution_note) || real(c.linked_article)).length / closed.length : null;
+    const facts = `Typically ${days < 1 ? hoursText(days * 24) : `${one(days)} days`} to resolve${owners == null ? "" : `, ${one(owners)} owners on average`}.`;
+    const slow = days > F.slow_days, passed = owners != null && owners >= F.passed_owners;
+    if (slow || passed) return ["keep_person", `${facts} ${slow && passed ? "Slow and passed around" : slow ? "Slow" : "Passed around"}, which is where an agent is most likely to frustrate people.`];
+    if (g.names.some((x) => mixed.has(x))) return ["cant_tell", `${facts} Resolve times vary so widely that this may be several problems under one name. Split it first.`];
+    if (days > F.quick_days) return ["cant_tell", `${facts} Neither clearly quick nor clearly slow.`];
+    if (owners != null && owners >= F.held_owners) return ["cant_tell", `${facts} Quick, but often handed on. Find out why first.`];
+    if (doc == null) return ["cant_tell", `${facts} Quick, but no column records how cases were solved, so there is no telling whether the answer is written down.`];
+    return doc >= documented
+      ? ["try_agent", `${facts} ${pct(doc)} of closed cases record how they were solved.`]
+      : ["fix_knowledge", `${facts} Only ${pct(doc)} of closed cases record how they were solved, so an agent has little to answer from.`];
+  };
+  const items = top.slice(0, P.max_reasons).map((g, i) => {
+    const [mark, why] = judge(g);
+    const canQuote = quotable("reason");
+    return { rank: i + 1, reason: canQuote ? clip(g.names[0]) : `Reason ${i + 1}`,
+      // Counted together, so said: the reader's own report still lists them apart.
+      ...(canQuote && g.names.length > 1 ? { counted_with: g.names.slice(1, 1 + (rules.echo?.max_examples ?? 3)).map(clip) } : {}),
+      cases: g.cases.length, share: g.cases.length / total, mark, mark_label: def.marks[mark], why };
+  });
+  return { items, reasons_needed: top.length, reasons: groups.length, share: running / total,
+    counted: total, uncounted: U.length - total, owners_known: U.some((c) => c._owners != null) };
 }
 
 // ---------- change history ----------
@@ -2439,7 +2513,21 @@ function computeSignal(s, ctx) {
   const out = { ...base, state: caution ? "caution" : "on" };
   const closed = U.filter((c) => c._days != null && c._days >= 0);
   const P = s.params || {};
-  if (s.id === "slow_passed") {
+  if (s.id === "agent_shortlist") {
+    const list = agentShortlist({ U, real, quotable: ctx.quotable, clip: ctx.clip, rules: ctx.rules, def: s,
+      hasDocs: has("resolution_note") || has("linked_article") });
+    if (!list) return { ...base, state: "too_few", reason: "Every reason names a team rather than what the customer needed, so there is nothing to rank." };
+    const ready = useById.ai.outcome;
+    out.state = ready === "pass" ? "on" : "caution";
+    out.headline = `${list.reasons_needed} of ${plural(list.reasons, "reason")} ${list.reasons_needed === 1 ? "makes" : "make"} up ${pct(list.share)} of these cases`;
+    out.detail = [
+      list.uncounted ? `${pct(list.uncounted / U.length)} of all cases are left out, because their reason is blank, a catch-all or a team name.` : "",
+      list.reasons_needed > list.items.length ? `The ${list.items.length} most common are shown.` : "",
+      list.owners_known ? "" : "This export doesn't count owners, so a reason that gets passed around won't show as one.",
+      ready === "fail" ? "The AI self-help readiness verdict on this export is \u201cnot ready\u201d. Read this as where to look, not as a go-ahead." : "",
+    ].filter(Boolean).join(" ");
+    Object.assign(out, list);
+  } else if (s.id === "slow_passed") {
     const withO = closed.filter((c) => c._owners != null);
     const hit = withO.filter((c) => c._days > P.slow_days && c._owners >= P.min_owners);
     const byGroup = groupShare(withO, (c) => c.group || "(none)", (c) => c._days > P.slow_days && c._owners >= P.min_owners);
@@ -2508,17 +2596,18 @@ function computeSignal(s, ctx) {
     out.detail = `${ev.length} cases record an exit event.`;
     out.rows = [];
   } else if (s.id === "self_help" || s.id === "keep_human") {
+    const F = ctx.rules.agent_fit;
     const by = new Map();
     for (const c of closed) { if (!real(c.reason) || ctx.rules.team_words.some((w) => new RegExp(`\\b${w}\\b`, "i").test(c.reason))) continue; if (!by.has(c.reason)) by.set(c.reason, []); by.get(c.reason).push(c); }
     const total = closed.length;
     const stats = [...by].map(([k, a]) => ({ k, n: a.length, med: median(a.map((c) => c._days)), owners: a.filter((c) => c._owners != null).length ? a.filter((c) => c._owners != null).reduce((p, c) => p + c._owners, 0) / a.filter((c) => c._owners != null).length : null, doc: a.filter((c) => real(c.resolution_note) || real(c.linked_article)).length / a.length }));
     if (s.id === "self_help") {
-      const list = stats.filter((x) => x.n / total >= 0.02 && x.med <= 1.5 && (x.owners == null || x.owners < 1.4)).sort((a, b) => b.n - a.n);
+      const list = stats.filter((x) => x.n / total >= 0.02 && x.med <= F.quick_days && (x.owners == null || x.owners < F.held_owners)).sort((a, b) => b.n - a.n);
       out.headline = `${list.length} candidate reasons`;
-      out.detail = "Frequent, resolved within a day and a half, mostly by one owner.";
+      out.detail = `Frequent, resolved within ${F.quick_days} days, mostly by one owner.`;
       out.rows = ctx.rowsOf("reason", list.slice(0, 5), (x) => [x.k, plural(x.n, "case"), `${pct(x.doc)} documented`]);
     } else {
-      const list = stats.filter((x) => x.n >= 30 && (x.med > 5 || (x.owners != null && x.owners >= 2))).sort((a, b) => b.med - a.med);
+      const list = stats.filter((x) => x.n >= 30 && (x.med > F.slow_days || (x.owners != null && x.owners >= F.passed_owners))).sort((a, b) => b.med - a.med);
       out.headline = `${list.length} reasons`;
       out.detail = "Long to resolve or usually passed between owners.";
       out.rows = ctx.rowsOf("reason", list.slice(0, 5), (x) => [x.k, `${x.med.toFixed(1)} days`, x.owners != null ? `${x.owners.toFixed(1)} owners` : ""]);

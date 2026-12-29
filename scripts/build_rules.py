@@ -158,6 +158,27 @@ tm = next((x for x in r.get("signals", []) if x["id"] == "theme_movers"), None)
 for key in ("min_cases_per_reason", "recent_days", "min_prior_days"):
     if tm and not isinstance((tm.get("params") or {}).get(key), int):
         errs.append(f"signal theme_movers has no integer params.{key}")
+# The ranked shortlist and two older signals read these by name. An absent line would
+# compare against undefined, which is always false, and quietly mark every reason alike.
+af = r.get("agent_fit") or {}
+for key in ("quick_days", "held_owners", "slow_days", "passed_owners"):
+    if not isinstance(af.get(key), (int, float)) or af[key] <= 0:
+        errs.append(f"agent_fit.{key} must be a positive number")
+if af.get("provisional") is not True:
+    errs.append("agent_fit must be marked provisional: it is not calibrated")
+if not errs and (af["quick_days"] >= af["slow_days"] or af["held_owners"] > af["passed_owners"]):
+    errs.append("agent_fit: a reason could be both quick and slow, or both held and passed around")
+sl = next((x for x in r.get("signals", []) if x["id"] == "agent_shortlist"), {})
+slp = sl.get("params") or {}
+if not isinstance(slp.get("demand_share"), (int, float)) or not 0 < slp["demand_share"] < 1:
+    errs.append("signal agent_shortlist params.demand_share must be a share between 0 and 1")
+for key in ("min_closed_per_reason", "max_reasons"):
+    if not isinstance(slp.get(key), int) or slp[key] < 1:
+        errs.append(f"signal agent_shortlist params.{key} must be a positive integer")
+if slp.get("provisional") is not True:
+    errs.append("signal agent_shortlist params must be marked provisional: they are not calibrated")
+if set(sl.get("marks") or {}) != {"try_agent", "fix_knowledge", "keep_person", "cant_tell"}:
+    errs.append("signal agent_shortlist marks must be try_agent, fix_knowledge, keep_person, cant_tell")
 # C4 names the dirty-collapse case separately, and the engine reports both.
 for key in ("conflict_title", "conflict_fix"):
     if not next(c for c in r["checks"] if c["id"] == "C4").get(key):

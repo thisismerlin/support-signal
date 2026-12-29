@@ -18,9 +18,9 @@
 # SHA, stamped into dist by the deploy workflow -- a commit cannot contain its own SHA,
 # so it is not committed, and an unstamped build says so rather than lying.
 meta:
-  version: 0.17.0
+  version: 0.18.0
   status: draft
-  updated: 2026-12-22
+  updated: 2026-12-28
   outcomes:
     pass: { label: Green, text: The data supports this. }
     warn: { label: Amber, text: Usable with care. The reason says what to watch. }
@@ -197,7 +197,7 @@ fields:
     unlocks: "routing quality B1, the escalation cross-check B7, and the by-group breakdown in the slow-cases and open-work signals" }
   reason:          { label: Contact reason, shape: category, synonyms: [reason, category, case reason, contact reason, disposition, type, topic, hs ticket category],
     means: "why the customer got in touch",
-    unlocks: "every theme question: catch-all share B2, near-duplicate reasons B3, team-type reasons AI2, theme movers, self-help and keep-a-human" }
+    unlocks: "every theme question: catch-all share B2, near-duplicate reasons B3, team-type reasons AI2, theme movers, the ranked agent shortlist, self-help and keep-a-human" }
   subject:         { label: Subject, shape: text, synonyms: [subject, title, summary],
     means: "the case's one-line summary",
     unlocks: "usable customer wording AI1, and the billing churn driver" }
@@ -250,7 +250,7 @@ fields:
     unlocks: "the resolution-time caveat B5, which says whether slow really means slow" }
   resolution_note: { label: Resolution note, shape: text, synonyms: [resolution, resolution note, solution, resolution notes, close notes],
     means: "how the case was solved",
-    unlocks: "the solution-record check AI4, and the documented share on self-help candidates" }
+    unlocks: "the solution-record check AI4, and the documented share on the agent shortlist and self-help candidates" }
   linked_article:  { label: Linked article, shape: id, synonyms: [article, linked article, kb article, macro, knowledge article],
     means: "the knowledge article or macro used",
     unlocks: "the solution-record check AI4" }
@@ -816,7 +816,43 @@ status_meanings:
     paused: [snoozed, paused]
     closed: [solved, closed, resolved, done, completed]
 
+# What makes a contact reason look like work for an agent or for a person. One set of
+# lines, read by the ranked shortlist, the self-help candidates and the keep-a-human
+# themes, so the three can never disagree about the same reason. They were hardcoded in
+# the engine. PROVISIONAL: starting points to calibrate, not evidence.
+agent_fit:
+  provisional: true
+  quick_days: 1.5      # median days to resolve, at or under
+  held_owners: 1.4     # average owners per case, under
+  slow_days: 5         # median days to resolve, over
+  passed_owners: 2     # average owners per case, at or over
+
 signals:
+  - id: agent_shortlist
+    title: Where to try an agent first
+    requires_fields: [reason, created_at, closed_at]
+    requires_dates: [created_at, closed_at]
+    requires_values: [reason]
+    requires_category: [reason]
+    # Not locked behind AI self-help readiness. A thin solution record is one of the
+    # things that holds that verdict back, and here it is an answer: "fix the knowledge
+    # first". The page says when that verdict is red.
+    #
+    # How much is written down is judged on AI4's own green line, not a second number.
+    # demand_share is the 80 in 80/20: a convention for where to stop reading, not a
+    # finding about support. max_reasons caps what is printed, never what is counted.
+    params: { demand_share: 0.8, min_closed_per_reason: 30, max_reasons: 15, provisional: true }
+    marks:
+      try_agent: Try an agent
+      fix_knowledge: Fix the knowledge first
+      keep_person: Keep with a person
+      cant_tell: Can't tell yet
+    shows: The few reasons that make up most of your cases, each marked for an agent, for better knowledge or for a person
+    disclaimer: >-
+      A shortlist to test, not a forecast of how many cases an agent would resolve. Case
+      data can't show whether an answer needs account access or a judgement call, so
+      read a sample of each reason before acting on its mark. Days to resolve include any
+      time spent waiting on the customer.
   - id: slow_passed
     title: Slow and passed-around cases
     requires_dates: [created_at, closed_at]

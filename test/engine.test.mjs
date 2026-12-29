@@ -1130,7 +1130,7 @@ test("the checks that count values still report their verdicts", () => {
 
 test("signals grouped by reason report too few rather than a finding", () => {
   const r = thinReason(2);
-  for (const id of ["theme_movers", "self_help", "keep_human"]) {
+  for (const id of ["agent_shortlist", "theme_movers", "self_help", "keep_human"]) {
     const s = r.signals.find((x) => x.id === id);
     assert.equal(s.state, "too_few", id);
     assert.match(s.reason, /on only 2 of 5,083 cases/, id);
@@ -1574,7 +1574,7 @@ for (const id of ["B2", "B3", "AI2", "AI3", "AI5"]) {
 
 test("signals grouped by reason refuse a free-text column too", () => {
   const r = proseReason();
-  for (const id of ["theme_movers", "self_help", "keep_human"]) {
+  for (const id of ["agent_shortlist", "theme_movers", "self_help", "keep_human"]) {
     const s = r.signals.find((x) => x.id === id);
     assert.equal(s.state, "free_text", id);
     assert.match(s.reason, /Resolution note/, id);
@@ -1817,7 +1817,7 @@ test("B4 does not report unread dates as impossible dates", () => {
 
 test("signals built on durations are held back too", () => {
   const r = ambiguousDateExport();
-  for (const id of ["slow_passed", "handoff", "theme_movers", "open_risk", "self_help", "keep_human"]) {
+  for (const id of ["slow_passed", "handoff", "theme_movers", "open_risk", "agent_shortlist", "self_help", "keep_human"]) {
     const s = r.signals.find((x) => x.id === id);
     assert.equal(s.state, "ambiguous_dates", `${id} ran on unread dates`);
     assert.equal(s.headline, undefined, `${id} reported a headline`);
@@ -2950,4 +2950,86 @@ test("an unmatched change log is never quoted as evidence about escalations", ()
   const r = runAudit({ records, headers: Object.keys(records[0]), mapping: autoMap(Object.keys(records[0]), rules), rules,
     history: [{ case_id: "Z", changed_at: "2026-01-01 10:00", field: "Group", old_value: "x", new_value: "Engineering" }] });
   assert.doesNotMatch(JSON.stringify(r.checks), /history shows/);
+});
+
+// ---------- the ranked agent shortlist ----------
+for (const which of ["snapshot", "history"]) {
+  test(`${which}: the agent shortlist marks the planted reasons`, () => {
+    const s = audit(which).report.signals.find((x) => x.id === "agent_shortlist");
+    const marks = Object.fromEntries(s.items.map((x) => [x.reason, x.mark]));
+    for (const [reason, want] of Object.entries(expected.agent_shortlist[which])) assert.equal(marks[reason], want, reason);
+    assert.ok(!s.items.some((x) => /team|tier|escalated|other|general/i.test(x.reason)), "a team or catch-all reason was ranked");
+    assert.deepEqual(s.items.find((x) => x.reason === "Login issue").counted_with, ["Login Issues"]);
+  });
+}
+
+// groups: { reason, n, hours, owners, note, spread }. Every case closed, hours after it opened.
+function shortlistOf(groups, { cols = ["owner_changes", "resolution_note"], withRules = rules } = {}) {
+  const headers = ["case_id", "created_at", "closed_at", "status", "owner", "reason", ...cols];
+  const records = groups.flatMap((g, gi) => Array.from({ length: g.n }, (_, i) => {
+    const start = Date.UTC(2026, 0, 1 + (i % 28), 9);
+    const h = typeof g.hours === "function" ? g.hours(i) : g.hours;
+    return { case_id: `${gi}-${i}`, created_at: new Date(start).toISOString(), closed_at: g.open ? "" : new Date(start + h * 3600000).toISOString(),
+      status: g.open ? "Open" : "Closed", owner: `Agent ${i % 5}`, reason: g.reason, owner_changes: String(g.owners ?? 1), resolution_note: g.note ? "Sent the steps" : "" };
+  }));
+  const r = runAudit({ records, headers, mapping: autoMap(headers, withRules), rules: withRules });
+  return r.signals.find((s) => s.id === "agent_shortlist");
+}
+
+test("the shortlist stops at 80% of demand and ranks by volume", () => {
+  const s = shortlistOf([{ reason: "Tail", n: 50, hours: 4 }, { reason: "Refund", n: 200, hours: 4, note: true }, { reason: "Delivery", n: 250, hours: 4 }]);
+  assert.deepEqual(s.items.map((x) => [x.rank, x.reason, x.mark]), [[1, "Delivery", "fix_knowledge"], [2, "Refund", "try_agent"]]);
+  assert.equal(s.reasons_needed, 2);
+  assert.match(s.headline, /^2 of 3 reasons make up 90%/);
+});
+
+test("a reason passed between owners stays with a person however quickly it closes", () => {
+  assert.equal(shortlistOf([{ reason: "Refund", n: 100, hours: 2, owners: 3, note: true }]).items[0].mark, "keep_person");
+});
+
+test("the shortlist can't tell without enough closed cases, solutions or a middle ground", () => {
+  const only = (g, o) => shortlistOf([{ reason: "Refund", n: 100, note: true, hours: 2, ...g }], o).items[0];
+  assert.match(only({ open: true }).why, /Only 0 closed cases/);
+  assert.match(only({ hours: 72 }).why, /Neither clearly quick nor clearly slow/);
+  assert.match(only({}, { cols: ["owner_changes"] }).why, /no column records how cases were solved/);
+  for (const x of [only({ open: true }), only({ hours: 72 }), only({}, { cols: ["owner_changes"] })]) assert.equal(x.mark, "cant_tell");
+});
+
+test("a quick reason whose resolve times mix several problems is not marked for an agent", () => {
+  const steady = (base) => (i) => base * (1 + (i % 10) / 20);
+  const s = shortlistOf([{ reason: "Account", n: 200, note: true, hours: (i) => (i % 5 < 3 ? 1 : 200) },
+    { reason: "Refund", n: 60, note: true, hours: steady(4) }, { reason: "Delivery", n: 60, note: true, hours: steady(5) }]);
+  assert.equal(s.items[0].mark, "cant_tell");
+  assert.match(s.items[0].why, /several problems under one name/);
+});
+
+test("the shortlist says when owners aren't counted, and prints no more than its cap", () => {
+  const many = Array.from({ length: 40 }, (_, i) => ({ reason: `Need ${String.fromCharCode(65 + (i % 26))}${i}`, n: 40, hours: 4 }));
+  const s = shortlistOf(many, { cols: ["resolution_note"] });
+  const cap = rules.signals.find((x) => x.id === "agent_shortlist").params.max_reasons;
+  assert.equal(s.items.length, cap);
+  assert.equal(s.reasons_needed, 32);
+  assert.match(s.detail, new RegExp(`The ${cap} most common are shown`));
+  assert.match(s.detail, /doesn't count owners/);
+});
+
+test("a column of nothing but team names leaves the shortlist nothing to rank", () => {
+  const s = shortlistOf([{ reason: "Tier 2", n: 100, hours: 4 }]);
+  assert.equal(s.state, "too_few");
+  assert.equal(s.headline, undefined);
+});
+
+test("shortlist reasons go through the echo guard", () => {
+  const long = "Subscription-renewal-discount-negotiation-request";
+  const s = shortlistOf([{ reason: long, n: 100, hours: 4 }]);
+  assert.ok(s.items[0].reason.length <= rules.echo.max_chars);
+  const prose = `${"x".repeat(100)} please`;
+  assert.equal(shortlistOf([{ reason: prose, n: 100, hours: 4 }]).items[0].reason, "Reason 1");
+});
+
+test("reasons in another alphabet are not near-duplicates of each other", () => {
+  assert.equal(nearDuplicate("Оплата", "Доставка"), false);
+  assert.equal(nearDuplicate("Оплата", "оплата "), true);
+  const s = shortlistOf([{ reason: "Оплата", n: 100, hours: 4 }, { reason: "Доставка", n: 90, hours: 4 }]);
+  assert.equal(s.reasons, 2);
 });

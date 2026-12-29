@@ -8,7 +8,7 @@
       "T1": "not_in_export", "T2": "not_in_export", "T3": "not_in_export", "T4": "not_in_export"
     },
     "uses": { "resolution": "warn", "transfers": "not_in_export", "csat": "warn", "churn": "warn", "ai": "warn", "resolution_audit": "not_in_export", "time_in_state": "not_in_export" },
-    "signals": { "slow_passed": "locked", "handoff": "locked", "theme_movers": "on", "exit_events": "on", "keep_human": "locked" },
+    "signals": { "agent_shortlist": "caution", "slow_passed": "locked", "handoff": "locked", "theme_movers": "on", "exit_events": "on", "keep_human": "locked" },
     "drivers_hold": ["slow"]
   },
   "history": {
@@ -20,8 +20,14 @@
       "T1": "pass", "T2": "pass", "T3": "needs_human", "T4": "warn"
     },
     "uses": { "resolution": "warn", "transfers": "warn", "csat": "warn", "churn": "pass", "ai": "warn", "resolution_audit": "not_in_export", "time_in_state": "warn" },
-    "signals": { "slow_passed": "caution", "handoff": "caution", "theme_movers": "on", "exit_events": "on", "keep_human": "caution" },
+    "signals": { "agent_shortlist": "caution", "slow_passed": "caution", "handoff": "caution", "theme_movers": "on", "exit_events": "on", "keep_human": "caution" },
     "drivers_hold": ["slow", "slow_passed"]
+  },
+
+  "_agent_shortlist": "The ranked shortlist, by the mark each reason was planted to get. Read without owner counts (snapshot) and with them (history): Login issue looks ready for better knowledge until the owner counts show it is often handed on. Its near-duplicate is counted with it.",
+  "agent_shortlist": {
+    "snapshot": { "Password reset": "try_agent", "Add users": "fix_knowledge", "Login issue": "fix_knowledge", "Export to payroll failed": "keep_person", "Clock-in error": "cant_tell" },
+    "history": { "Password reset": "try_agent", "Add users": "fix_knowledge", "Login issue": "cant_tell", "Export to payroll failed": "keep_person", "Clock-in error": "cant_tell" }
   },
 
   "_history_status": "larkspur_with_history.csv read with larkspur_history_log_status.csv as its change log: the original owner and group rows plus a fuller status trail with a changed_by column. Planted: a custom status (Awaiting Engineering) no suggestion covers, and one status change removed from exactly 10% of the cases with status rows. undecided is read with no status meanings given; decided with every status given a meaning, which is what the page's picker does. Every other check is unchanged from history.",
